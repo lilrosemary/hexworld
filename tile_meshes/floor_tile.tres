@@ -1,0 +1,16 @@
+[gd_resource type="CylinderMesh" load_steps=3 format=3 uid="uid://dc1o0pr21uysa"]
+
+[ext_resource type="Texture2D" uid="uid://d2dycxeww41vp" path="res://grass.jpg" id="1_vcsc6"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ab1g6"]
+vertex_color_use_as_albedo = true
+albedo_texture = ExtResource("1_vcsc6")
+uv1_triplanar = true
+uv1_world_triplanar = true
+
+[resource]
+material = SubResource("StandardMaterial3D_ab1g6")
+height = 0.25
+radial_segments = 6
+rings = 1
+cap_bottom = false
