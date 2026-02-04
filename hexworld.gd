@@ -2,14 +2,16 @@
 class_name Hexworld
 extends Node3D
 
-@warning_ignore("integer_division")
-const TILE_RANGE: int = (1 << 32 - 1) / 2
+
+static func vec3_to_direction(vec3: Vector3) -> int:
+	return vec2_to_direction(Utils.Vector.xz(vec3))
 
 
-static func get_tile_key(pos: Vector3i) -> int:
-	return (pos.z + TILE_RANGE) << 32 | (pos.x + TILE_RANGE)
+static func vec2_to_direction(vec2: Vector2) -> int:
+	return floori(fmod((vec2.angle() + PI) / (PI / 3) + 0.5, 6))
 
-############## static end
+
+########## Static end
 
 @export var tiles: Array[HexworldTile]
 
@@ -19,6 +21,8 @@ var _floor_multi: MultiMesh
 
 ## Flag set when any value inside any tile changes, in which case we rerender.
 var _tile_changed: bool = false
+
+var index: Dictionary[int, HexworldTile] = {}
 
 
 func force_update() -> void:
@@ -30,6 +34,30 @@ func remove_tile(tile: HexworldTile) -> void:
 	var idx := tiles.find(tile)
 	if idx >= 0:
 		tiles.remove_at(idx)
+
+
+func add_tile(tile: HexworldTile) -> void:
+	if not index.has(tile.key):
+		tiles.append(tile)
+
+
+func get_tile_in_direction(tile: HexworldTile, direction: int) -> HexworldTile:
+	var coord := tile.get_coordinate_in_direction(direction)
+	var key := HexworldTile.compute_key(coord)
+	return index[key]
+
+
+func find_tile(coord: Vector3i) -> HexworldTile:
+	return index.get(HexworldTile.compute_key(coord), null)
+
+
+## Get max y coordinate on given tile's x,z coords
+func find_height(coord: Vector3i) -> int:
+	var hextile := find_tile(coord)
+	if hextile:
+		return hextile.height
+	else:
+		return 1000
 
 
 func _enter_tree() -> void:
@@ -46,6 +74,7 @@ func _create_floor() -> void:
 		_floor_multi.mesh = preload("./tile_meshes/floor_tile.tres")
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
+		floor_multi_instance.material_overlay = preload("./world_fx/world_overlay_material.tres")
 		floor_multi_instance.multimesh = _floor_multi
 
 
@@ -60,6 +89,8 @@ func _update_floor() -> void:
 	if _floor_multi.instance_count == valid_tiles.size() and not _tile_changed:
 		return
 
+	index = {}
+
 	# Decide how to provide shapes, but for that I need to decide whether this
 	# addon is only for floor...
 	_floor_multi.instance_count = tiles.size()
@@ -69,6 +100,7 @@ func _update_floor() -> void:
 		_floor_multi.set_instance_transform(idx, tile.get_transform())
 		if not tile.changed.is_connected(_flag_tile_changed):
 			tile.changed.connect(_flag_tile_changed)
+		index[tile.key] = tile
 
 	if Engine.is_editor_hint():
 		var shape := preload("./tile_meshes/floor_tile_shape.tres")

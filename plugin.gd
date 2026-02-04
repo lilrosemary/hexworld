@@ -5,7 +5,8 @@ extends EditorPlugin
 const HexworldEditor = preload("./hexworld_editor.gd")
 const HexworldEditorScene = preload("./hexworld_editor.tscn")
 
-const CAST_DISTANCE := 200
+const CAST_DISTANCE := 10000
+
 
 static func _prepare_preview_instance() -> MeshInstance3D:
 	var mesh_instance := MeshInstance3D.new()
@@ -17,6 +18,8 @@ static func _prepare_preview_instance() -> MeshInstance3D:
 ########### Static end
 
 var _hovered_tile: HexworldTile
+
+var _current_preview_tile: HexworldTile
 
 var _editor: HexworldEditor
 
@@ -47,7 +50,10 @@ func _edit(object: Object) -> void:
 		_editor = null
 	if hexworld:
 		if not hexworld.has_node("PreviewTile"):
-			hexworld.add_child(_preview_instance)
+			if _preview_instance.get_parent():
+				_preview_instance.reparent(hexworld)
+			else:
+				hexworld.add_child(_preview_instance)
 		var editor := HexworldEditorScene.instantiate() as HexworldEditor
 		editor.hexworld = hexworld
 		_editor = editor
@@ -65,49 +71,55 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	else:
 		return 0
 
-	var mouse_move := event as InputEventMouseMotion
-	if mouse_move:
-		_handle_mouse_move(camera, mouse_move.position, hexworld)
-
-	var mouse_btn := event as InputEventMouseButton
-	if mouse_btn and _hovered_tile:
-		# wheel has both press and unpress, but zoom happens on both
-		if not mouse_btn.pressed:
-			if mouse_btn.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN:
-				_hovered_tile.position.y -= 1
-			elif mouse_btn.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP:
-				_hovered_tile.position.y += 1
-			elif mouse_btn.button_index == MouseButton.MOUSE_BUTTON_RIGHT:
-				hexworld.remove_tile(_hovered_tile)
-				_hovered_tile = null
-		return AfterGUIInput.AFTER_GUI_INPUT_STOP
-
-	return AfterGUIInput.AFTER_GUI_INPUT_PASS
-
-
-func _handle_mouse_move(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld) -> void:
-	_hovered_tile = _find_hovered_tile(camera, mouse_pos, hexworld)
-	if not _hovered_tile:
-		var empty_tile := _find_empty_tile(camera, mouse_pos, hexworld)
-		if empty_tile:
-			_preview_instance.visible = true
-			# _preview_instance.position = near_hexbody + angle3 * -HexworldTile.TILE_INNER_RADIUS
-			_preview_instance.transform = empty_tile.get_transform()
-			_preview_instance.transparency = 0.5
+	var mouse := event as InputEventMouse
+	var after: AfterGUIInput = AfterGUIInput.AFTER_GUI_INPUT_PASS
+	if mouse:
+		_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
+		if not _hovered_tile:
+			_current_preview_tile = _find_empty_tile(camera, mouse.position, hexworld)
 		else:
-			# print("FALSE1")
-			_preview_instance.visible = false
+			_current_preview_tile = null
+
+		var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
+		var right_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
+
+		if _hovered_tile:
+			var button := mouse as InputEventMouseButton
+			if right_pressed:
+				hexworld.remove_tile(_hovered_tile)
+				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+			elif button and button.shift_pressed:
+				if button.pressed and button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP:
+					_hovered_tile.position.y += 1
+				elif button.pressed and button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN:
+					_hovered_tile.position.y -= 1
+				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+		elif _current_preview_tile:
+			if left_pressed:
+				hexworld.add_tile(_current_preview_tile)
+				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+				_current_preview_tile = null
+
+		_preview_tile(_current_preview_tile)
+
+	return after
+
+
+func _preview_tile(tile: HexworldTile) -> void:
+	if tile:
+		_preview_instance.visible = true
+		_preview_instance.transform = tile.get_transform()
 	else:
-		# print("FALSE2")
 		_preview_instance.visible = false
 
 
-func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld) -> HexworldTile:
+func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld) -> HexworldTile:
 	var camera_normal := camera.project_ray_normal(mouse_pos)
-	var space := hexworld.get_world_3d().direct_space_state
+	var space := camera.get_world_3d().direct_space_state
 	var origin := camera.project_ray_origin(mouse_pos)
+	# var origin := camera.position
 	var shape := SphereShape3D.new()
-	shape.radius = 0.5
+	shape.radius = HexworldTile.TILE_RADIUS
 	var shape_q := PhysicsShapeQueryParameters3D.new()
 	shape_q.collide_with_bodies = true
 	shape_q.shape = shape
@@ -116,30 +128,17 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld) 
 	shape_q.transform = Transform3D().translated(origin)
 	var shape_result := space.cast_motion(shape_q)
 	if shape_result[1] != 1.0:
-		shape_q.transform = shape_q.transform.translated(camera_normal * CAST_DISTANCE * shape_result[1] + camera_normal * 0.1)
+		shape_q.transform = shape_q.transform.translated(camera_normal * CAST_DISTANCE * shape_result[1])
 		var shape_intersection := space.intersect_shape(shape_q)
 		if shape_intersection.size() > 0:
 			var near_hexbody := shape_intersection[0].collider as HexBody3D
 			var near_pos := shape_q.transform.origin + camera_normal * shape.radius
-			var sub := Utils.Vector.xz(near_hexbody.position) - Utils.Vector.xz(near_pos)
-			var direction := floori(fmod((sub.angle() + PI) / (PI / 3) + 0.5, 6))
-			# var direction := fmod((sub.angle() + PI / 12) / (PI * 2) + PI * 2, 1) * 6
-			var angle := Vector2.from_angle(2 * PI / 6 * direction)
+			# var sub := Utils.Vector.xz(near_hexbody.position) - Utils.Vector.xz(near_pos)
+			var direction := Hexworld.vec3_to_direction(near_hexbody.position - near_pos)
 			var tile := HexworldTile.new()
-			print(direction)
-			# var angle3 := Vector3i(int(angle.x), 0, int(angle.y))
-			# tile.position = near_hexbody.tile.position + angle3
-			var x: int
-			var z: int
-			if direction == 0 or direction == 1 or direction == 5:
-				x = 1
-			if direction == 3:
-				x = -1
-			if direction > 0 and direction < 3:
-				z = 1
-			if direction > 3:
-				z = -1
-			tile.position = near_hexbody.tile.position + Vector3i(x, 0, z)
+
+			tile.position = near_hexbody.tile.get_coordinate_in_direction(direction)
+
 			return tile
 	return null
 
