@@ -74,7 +74,6 @@ func _create_floor() -> void:
 		_floor_multi.mesh = preload("./tile_meshes/floor_tile.tres")
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
-		floor_multi_instance.material_overlay = preload("./world_fx/world_overlay_material.tres")
 		floor_multi_instance.multimesh = _floor_multi
 
 

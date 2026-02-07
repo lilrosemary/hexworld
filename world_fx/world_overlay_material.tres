@@ -1,7 +1,0 @@
-[gd_resource type="ShaderMaterial" load_steps=2 format=3 uid="uid://f0qpbiht7quu"]
-
-[ext_resource type="Shader" uid="uid://brss10s3jntcr" path="res://addons/hexworld/world_fx/world_overlay_material.gdshader" id="1_6r1r5"]
-
-[resource]
-render_priority = 0
-shader = ExtResource("1_6r1r5")
