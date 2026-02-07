@@ -4,6 +4,8 @@ render_mode unshaded,shadows_disabled,cull_disabled,fog_disabled,depth_draw_neve
 uniform sampler2D screen_texture : source_color, hint_screen_texture;
 uniform sampler2D depth_texture : source_color, hint_depth_texture;
 
+uniform float player_y;
+
 varying vec3 v_vertex;
 
 float sample_min(sampler2D image, vec2 uv, vec2 resolution, vec2 direction) {
@@ -40,11 +42,5 @@ void fragment() {
 	if (distance(pixel_position, pixel_position2) > 0.1) {
 		ALBEDO *= 0.6;
 	}
-	// vec3 vvvertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	ALBEDO = mix(ALBEDO, vec3(0., 0., 0.), abs(v_vertex.y));
+	ALBEDO = mix(ALBEDO, vec3(0., 0., 0.), abs(player_y - v_vertex.y));
 }
-
-//void light() {
-//	// Called for every pixel for every light affecting the material.
-//	// Uncomment to replace the default light processing function with this one.
-//}

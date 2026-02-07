@@ -42,6 +42,12 @@ var world_position: Vector3:
 	get:
 		return get_transform().origin
 
+var coordinate: Vector3i:
+	get():
+		return position
+	set(v):
+		position = v
+
 
 func get_transform() -> Transform3D:
 	var odd := absi(position.z) % 2 == 1

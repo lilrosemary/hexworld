@@ -8,7 +8,7 @@ static func vec3_to_direction(vec3: Vector3) -> int:
 
 
 static func vec2_to_direction(vec2: Vector2) -> int:
-	return floori(fmod((vec2.angle() + PI) / (PI / 3) + 0.5, 6))
+	return floori(fmod(vec2.angle() / (PI / 3) + 0.5, 6))
 
 
 ########## Static end
@@ -44,7 +44,7 @@ func add_tile(tile: HexworldTile) -> void:
 func get_tile_in_direction(tile: HexworldTile, direction: int) -> HexworldTile:
 	var coord := tile.get_coordinate_in_direction(direction)
 	var key := HexworldTile.compute_key(coord)
-	return index[key]
+	return index.get(key, null)
 
 
 func find_tile(coord: Vector3i) -> HexworldTile:
@@ -102,21 +102,20 @@ func _update_floor() -> void:
 			tile.changed.connect(_flag_tile_changed)
 		index[tile.key] = tile
 
-	if Engine.is_editor_hint():
-		var shape := preload("./tile_meshes/floor_tile_shape.tres")
-		for node in find_children("Collider*", "", false, false):
-			remove_child(node)
-			node.queue_free()
-		for idx in range(valid_tiles.size()):
-			var tile := valid_tiles[idx] as HexworldTile
-			var body := HexBody3D.new(tile)
-			var collider := CollisionShape3D.new()
-			collider.shape = shape
-			body.add_child(collider)
-			body.name = "Collider%s" % idx
-			add_child(body)
-			body.collision_layer = Utils.get_collision_layer("HexworldEditor")
-			body.transform = tile.get_transform()
+	var shape := preload("./tile_meshes/floor_tile_shape.tres")
+	for node in find_children("Collider*", "", false, false):
+		remove_child(node)
+		node.queue_free()
+	for idx in range(valid_tiles.size()):
+		var tile := valid_tiles[idx] as HexworldTile
+		var body := HexBody3D.new(tile)
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		body.add_child(collider)
+		body.name = "Collider%s" % idx
+		add_child(body)
+		body.collision_layer = Utils.get_collision_layer("HexworldEditor")
+		body.transform = tile.get_transform()
 
 	_tile_changed = false
 
