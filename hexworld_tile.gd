@@ -50,29 +50,27 @@ var coordinate: Vector3i:
 
 
 func get_transform() -> Transform3D:
-	var odd := absi(position.z) % 2 == 1
-	var offset := Vector3(TILE_INNER_RADIUS, 0, 0) if odd else Vector3.ZERO
-	var real_pos := Vector3(position) * Vector3(2 * TILE_INNER_RADIUS, TILE_HEIGHT, 0.75 * 2 * TILE_RADIUS) + offset
-	return Transform3D().translated(real_pos)
+	var real_pos := coordinate.x * Vector2(TILE_INNER_RADIUS * 2, 0) + coordinate.z * Vector2.from_angle(2 * PI / 6.) * TILE_INNER_RADIUS * 2
+	return Transform3D().translated(Vector3(real_pos.x, coordinate.y * TILE_HEIGHT, real_pos.y))
 
 
 func get_coordinate_in_direction(cardinal_direction: int) -> Vector3i:
-	var direction_map := [
+	var direction_map :=  [
 		Vector3i(1, 0, 0),
 		Vector3i(0, 0, 1),
 		Vector3i(-1, 0, 1),
-		Vector3i(-1, 0, 0),
-		Vector3i(-1, 0, -1),
-		Vector3i(0, 0, -1),
-	] if position.z % 2 == 0 else [
-		Vector3i(1, 0, 0),
-		Vector3i(1, 0, 1),
-		Vector3i(0, 0, 1),
 		Vector3i(-1, 0, 0),
 		Vector3i(0, 0, -1),
 		Vector3i(1, 0, -1),
 	]
 	return position + direction_map[cardinal_direction]
+
+
+func tile_distance_to(target_coord: Vector3i) -> int:
+	var a := coordinate
+	var b := target_coord
+	@warning_ignore("INTEGER_DIVISION")
+	return (absi(a.x - b.x) + absi(a.x + a.z - b.x - b.z) + absi(a.z - b.z)) / 2
 
 
 func _to_string() -> String:
