@@ -14,7 +14,7 @@ static func compute_key(pos: Vector3i) -> int:
 	return (pos.z + TILE_RANGE) << 32 | (pos.x + TILE_RANGE)
 
 
-static func compute_distance(a: Vector3i, b: Vector3i) -> int:
+static func distance(a: Vector3i, b: Vector3i) -> int:
 	@warning_ignore("INTEGER_DIVISION")
 	return (absi(a.x - b.x) + absi(a.x + a.z - b.x - b.z) + absi(a.z - b.z)) / 2
 
@@ -73,7 +73,7 @@ func get_coordinate_in_direction(cardinal_direction: int) -> Vector3i:
 
 
 func distance_to(target_coord: Vector3i) -> int:
-	return compute_distance(coordinate, target_coord)
+	return distance(coordinate, target_coord)
 
 
 func _to_string() -> String:

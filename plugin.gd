@@ -117,7 +117,6 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld)
 	var camera_normal := camera.project_ray_normal(mouse_pos)
 	var space := camera.get_world_3d().direct_space_state
 	var origin := camera.project_ray_origin(mouse_pos)
-	# var origin := camera.position
 	var shape := SphereShape3D.new()
 	shape.radius = HexworldTile.TILE_RADIUS
 	var shape_q := PhysicsShapeQueryParameters3D.new()
@@ -133,8 +132,7 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld)
 		if shape_intersection.size() > 0:
 			var near_hexbody := shape_intersection[0].collider as HexBody3D
 			var near_pos := shape_q.transform.origin + camera_normal * shape.radius
-			# var sub := Utils.Vector.xz(near_hexbody.position) - Utils.Vector.xz(near_pos)
-			var direction := Hexworld.vec3_to_direction(near_hexbody.position - near_pos)
+			var direction := Hexworld.vec3_to_direction(near_pos - near_hexbody.position)
 			var tile := HexworldTile.new()
 
 			tile.position = near_hexbody.tile.get_coordinate_in_direction(direction)
