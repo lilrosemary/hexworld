@@ -50,11 +50,10 @@ func _edit(object: Object) -> void:
 		_editor = null
 	if hexworld:
 		if not hexworld.has_node("PreviewTile"):
-			if _preview_instance.get_parent():
-				_preview_instance.reparent(hexworld)
-				_preview_instance.owner = null
-			else:
-				hexworld.add_child(_preview_instance)
+			if is_instance_valid(_preview_instance):
+				_preview_instance.queue_free()
+			_preview_instance = _prepare_preview_instance()
+			hexworld.add_child(_preview_instance)
 		var editor := HexworldEditorScene.instantiate() as HexworldEditor
 		editor.hexworld = hexworld
 		_editor = editor

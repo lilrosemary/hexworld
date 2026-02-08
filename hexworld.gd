@@ -9,7 +9,7 @@ static func vec3_to_direction(vec3: Vector3) -> int:
 
 static func vec2_to_direction(vec2: Vector2) -> int:
 	var v := floori(fmod(vec2.angle() / (PI / 3) + 0.5, 6))
-	# todo: incorporate the condition into the formula so it's not <-3, 3> but 0-5
+	# todo: incorporate the condition into the formula so it's not <-3, 3> but 0-5: solution mod(6 + v)
 	if v == -2:
 		return 4
 	elif v == -1:
@@ -82,6 +82,8 @@ func _create_floor() -> void:
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
 		floor_multi_instance.multimesh = _floor_multi
+		floor_multi_instance.layers = 0
+		floor_multi_instance.set_layer_mask_value(5, true)
 
 
 func _process(_delta: float) -> void:

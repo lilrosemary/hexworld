@@ -13,6 +13,12 @@ const TILE_INNER_RADIUS := TILE_RADIUS * sqrt(3) / 2
 static func compute_key(pos: Vector3i) -> int:
 	return (pos.z + TILE_RANGE) << 32 | (pos.x + TILE_RANGE)
 
+
+static func compute_distance(a: Vector3i, b: Vector3i) -> int:
+	@warning_ignore("INTEGER_DIVISION")
+	return (absi(a.x - b.x) + absi(a.x + a.z - b.x - b.z) + absi(a.z - b.z)) / 2
+
+
 ############## static end
 
 @export var position: Vector3i:
@@ -66,11 +72,8 @@ func get_coordinate_in_direction(cardinal_direction: int) -> Vector3i:
 	return position + direction_map[cardinal_direction]
 
 
-func tile_distance_to(target_coord: Vector3i) -> int:
-	var a := coordinate
-	var b := target_coord
-	@warning_ignore("INTEGER_DIVISION")
-	return (absi(a.x - b.x) + absi(a.x + a.z - b.x - b.z) + absi(a.z - b.z)) / 2
+func distance_to(target_coord: Vector3i) -> int:
+	return compute_distance(coordinate, target_coord)
 
 
 func _to_string() -> String:
