@@ -82,7 +82,8 @@ func _create_floor() -> void:
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
 		floor_multi_instance.multimesh = _floor_multi
-		floor_multi_instance.layers = 0
+		floor_multi_instance.layers = 0b100
+		floor_multi_instance.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		floor_multi_instance.set_layer_mask_value(5, true)
 
 
