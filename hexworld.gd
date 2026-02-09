@@ -106,7 +106,23 @@ func _update_floor() -> void:
 	for idx in range(valid_tiles.size()):
 		var tile := valid_tiles[idx] as HexworldTile
 		_floor_multi.set_instance_color(idx, tile.color)
-		_floor_multi.set_instance_transform(idx, tile.get_transform())
+		var heights := [
+			get_tile_in_direction(tile, 0),
+			get_tile_in_direction(tile, 1),
+			get_tile_in_direction(tile, 2),
+			get_tile_in_direction(tile, 3),
+			get_tile_in_direction(tile, 4),
+			get_tile_in_direction(tile, 5),
+		].filter(func (v: HexworldTile) -> bool: return v != null).map(func (v: HexworldTile) -> int: return v.coordinate.y)
+		var transf := tile.get_transform()
+		if heights.size() > 0:
+			var lowest_y := heights.min() as int
+			var height_mul := tile.coordinate.y - lowest_y
+			var scale_y := maxf(1, height_mul)
+			# todo: go over again whether it makes sense
+			transf = transf.scaled_local(Vector3(1, scale_y, 1))
+			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.TILE_HEIGHT / 2., 0))
+		_floor_multi.set_instance_transform(idx, transf)
 		if not tile.changed.is_connected(_flag_tile_changed):
 			tile.changed.connect(_flag_tile_changed)
 		index[tile.key] = tile
