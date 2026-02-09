@@ -1,5 +1,3 @@
-// NOTE: Shader automatically converted from Godot Engine 4.6.dev's StandardMaterial3D.
-
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_toon, specular_toon;
 stencil_mode write, compare_always, 1;
@@ -8,8 +6,8 @@ uniform vec4 albedo : source_color = vec4(1., 1., 1., 1.);
 uniform sampler2D texture_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D texture_side_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 
-uniform sampler2D texture_mask : source_color, filter_nearest_mipmap, repeat_enable;
-uniform sampler2D texture_border : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D texture_mask : source_color, filter_nearest_mipmap, repeat_disable;
+uniform sampler2D texture_border : source_color, filter_nearest_mipmap, repeat_disable;
 
 uniform sampler2D texture_normal : hint_roughness_normal, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D texture_side_normal : hint_roughness_normal, filter_nearest_mipmap, repeat_enable;
@@ -17,6 +15,7 @@ uniform float normal_scale : hint_range(-16.0, 16.0);
 
 varying vec3 world_uv;
 varying vec3 v_normal;
+varying float scale_y;
 
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
@@ -24,6 +23,8 @@ uniform vec3 uv1_offset;
 void vertex() {
 	vec3 normal = MODEL_NORMAL_MATRIX * NORMAL;
 	v_normal = NORMAL;
+
+	scale_y = MODEL_MATRIX[1][1];
 
 	TANGENT = vec3(0.0, 0.0, -1.0) * abs(normal.x);
 	TANGENT += vec3(1.0, 0.0, 0.0) * abs(normal.y);
@@ -39,21 +40,22 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 side_uv = UV * vec2(3.06, 0.55) * 1.0;
+	vec2 side_uv = UV * vec2(1., scale_y) * vec2(3.06, 0.55) * 1.0;
 	vec2 top_uv = mix(side_uv, world_uv.xz, v_normal.y);
-	
+
 	vec4 albedo_tex = texture(texture_albedo, top_uv);
 	vec4 albedo_side_tex = texture(texture_side_albedo, side_uv);
 	vec3 top_normal = texture(texture_normal, top_uv).rgb;
-	vec3 side_normal = texture(texture_normal, side_uv).rgb;
+	vec3 side_normal = texture(texture_side_normal, side_uv).rgb;
 	// todo: mask texture can be encoded into side tex alpha. Border tex maybe can be somehow read
-	// fro the mask
+	// from the mask
 	vec4 mask_tex = texture(texture_mask, side_uv);
 	vec4 border_tex = texture(texture_border, side_uv);
-	
+
 	vec3 side_albedo = mix(albedo_side_tex.rgb, border_tex.rgb, round(border_tex.a));
-	
+
 	float mixer = max(mask_tex.r, v_normal.y);
+
 
 	NORMAL_MAP = mix(top_normal, side_normal, mixer);
 	NORMAL_MAP_DEPTH = normal_scale;

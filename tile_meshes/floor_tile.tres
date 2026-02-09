@@ -19,7 +19,6 @@ shader_parameter/texture_border = ExtResource("3_vtelk")
 shader_parameter/texture_normal = ExtResource("5_cg7bs")
 shader_parameter/texture_side_normal = ExtResource("7_sfp07")
 shader_parameter/normal_scale = 1.6380008378049986
-shader_parameter/uv1_blend_sharpness = 0.0
 shader_parameter/uv1_scale = Vector3(1, 1, 1)
 shader_parameter/uv1_offset = Vector3(0.5, 0, 0)
 
