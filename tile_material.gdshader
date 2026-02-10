@@ -16,6 +16,7 @@ uniform float normal_scale : hint_range(-16.0, 16.0);
 varying vec3 world_uv;
 varying vec3 v_normal;
 varying float scale_y;
+varying vec2 v_vertex;
 
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
@@ -37,6 +38,7 @@ void vertex() {
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
 	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
+	v_vertex = VERTEX.xz;
 }
 
 void fragment() {
@@ -60,4 +62,9 @@ void fragment() {
 	NORMAL_MAP = mix(top_normal, side_normal, mixer);
 	NORMAL_MAP_DEPTH = normal_scale;
 	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, mixer) * COLOR.rgb;
+
+	// todo: probably use texture for this
+	if (distance(vec2(0., 0.), v_vertex) > 0.42) {
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(1.8, 1.8, 1.8), 1. * v_normal.y);
+	}
 }
