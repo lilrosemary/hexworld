@@ -9,7 +9,6 @@ static func vec3_to_direction(vec3: Vector3) -> int:
 
 static func vec2_to_direction(vec2: Vector2) -> int:
 	var v := floori(fmod(vec2.angle() / (PI / 3) + 0.5, 6))
-	# todo: incorporate the condition into the formula so it's not <-3, 3> but 0-5: solution mod(6 + v)
 	if v == -2:
 		return 4
 	elif v == -1:
