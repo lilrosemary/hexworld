@@ -60,7 +60,7 @@ func get_transform() -> Transform3D:
 	return Transform3D().translated(Vector3(real_pos.x, coordinate.y * TILE_HEIGHT, real_pos.y))
 
 
-func get_coordinate_in_direction(cardinal_direction: int) -> Vector3i:
+func get_coordinate_in_direction(cardinal_direction: int, tile_distance: int = 1) -> Vector3i:
 	var direction_map :=  [
 		Vector3i(1, 0, 0),
 		Vector3i(0, 0, 1),
@@ -69,7 +69,7 @@ func get_coordinate_in_direction(cardinal_direction: int) -> Vector3i:
 		Vector3i(0, 0, -1),
 		Vector3i(1, 0, -1),
 	]
-	return position + direction_map[cardinal_direction]
+	return position + direction_map[cardinal_direction] * tile_distance
 
 
 func distance_to(target_coord: Vector3i) -> int:
