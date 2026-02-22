@@ -1,4 +1,4 @@
-[gd_resource type="CylinderMesh" load_steps=9 format=3 uid="uid://dc1o0pr21uysa"]
+[gd_resource type="CylinderMesh" format=3 uid="uid://dc1o0pr21uysa"]
 
 [ext_resource type="Shader" uid="uid://cdl0hcyhbyg7x" path="res://addons/hexworld/tile_material.gdshader" id="1_nk3jl"]
 [ext_resource type="Texture2D" uid="uid://b7n41fsy1tuy6" path="res://resources/hexworld_textures/grass.png" id="2_lmvnq"]
