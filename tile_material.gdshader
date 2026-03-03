@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_toon, specular_toon;
 stencil_mode write, compare_always, 1;
 
+const float COS_30 = cos(radians(30.));
+
 uniform vec4 albedo : source_color = vec4(1., 1., 1., 1.);
 uniform sampler2D texture_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D texture_side_albedo : source_color, filter_nearest_mipmap, repeat_enable;
@@ -41,6 +43,14 @@ void vertex() {
 	v_vertex = VERTEX.xz;
 }
 
+// Vibe-coded, ngl
+float is_inside_hexagon(vec2 p, float r) {
+	p = abs(p);
+	float slantedCheck = dot(p, vec2(0.5, COS_30));
+	float h = r * COS_30;
+	return float(p.x <= h && slantedCheck <= h);
+}
+
 void fragment() {
 	vec2 side_uv = UV * vec2(1., scale_y) * vec2(3.06, 0.55) * 1.0;
 	vec2 top_uv = mix(side_uv, world_uv.xz, v_normal.y);
@@ -49,8 +59,7 @@ void fragment() {
 	vec4 albedo_side_tex = texture(texture_side_albedo, side_uv);
 	vec3 top_normal = texture(texture_normal, top_uv).rgb;
 	vec3 side_normal = texture(texture_side_normal, side_uv).rgb;
-	// todo: mask texture can be encoded into side tex alpha. Border tex maybe can be somehow read
-	// from the mask
+	// todo: mask texture can be encoded into side tex alpha.
 	vec4 mask_tex = texture(texture_mask, side_uv);
 	vec4 border_tex = texture(texture_border, side_uv);
 
@@ -63,8 +72,12 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_scale;
 	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, mixer) * COLOR.rgb;
 
-	// todo: probably use texture for this
-	if (distance(vec2(0., 0.), v_vertex) > 0.42) {
-		ALBEDO = mix(ALBEDO, ALBEDO * vec3(1.8, 1.8, 1.8), 1. * v_normal.y);
-	}
+	// Dumbass idea: the darkening might change color from reddish to blue
+	// depending on time of day.
+	const vec3 LIGHT_MUL = vec3(1.3, 1.3, 1.3);
+	const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
+	const float LIGHT_RADIUS = 0.487;
+	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * is_inside_hexagon(v_vertex, LIGHT_RADIUS));
+	// this is absolutely ridiculous
+	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.7, 0.7, 0.7), pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
 }
