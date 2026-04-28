@@ -25,6 +25,19 @@ var _editor: HexworldEditor
 
 var _preview_instance: MeshInstance3D = _prepare_preview_instance()
 
+var _edited_object: HexworldNode
+
+
+func _init() -> void:
+	EditorInterface.get_selection().selection_changed.connect(func () -> void:
+		var nodes := EditorInterface.get_selection().get_top_selected_nodes()
+		if nodes.size() > 0:
+			var obj := EditorInterface.get_selection().get_top_selected_nodes()[0]
+			if obj and obj is HexworldNode:
+				_edited_object = obj
+			else:
+				_edited_object = null
+	)
 
 func _enter_tree() -> void:
 	add_custom_type("Hexworld", "Node3D", Hexworld, EditorInterface.get_editor_theme().get_icon("Editor", "GridMap"))
@@ -58,6 +71,19 @@ func _edit(object: Object) -> void:
 		editor.hexworld = hexworld
 		_editor = editor
 		add_control_to_bottom_panel(editor, "Hexworld")
+
+
+## Snap hexworld nodes to the hexword tiles
+func _process(_delta: float) -> void:
+	if _edited_object:
+		var ray_params := PhysicsRayQueryParameters3D.create(_edited_object.global_position + Vector3.UP * 10., _edited_object.global_position + Vector3.DOWN * 10.)
+		ray_params.collision_mask = Utils.get_collision_layer("HexworldEditor")
+		var ray_result := _edited_object.get_world_3d().direct_space_state.intersect_ray(ray_params)
+		if ray_result:
+			var body := ray_result["collider"] as HexBody3D
+			if body:
+				_edited_object.coordinate = body.tile.coordinate
+				_edited_object.global_position = body.tile.world_position + Vector3.UP * (HexworldTile.TILE_HEIGHT / 2. - 0.05)
 
 
 func _get_plugin_icon() -> Texture2D:
