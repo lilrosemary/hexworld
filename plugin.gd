@@ -75,7 +75,7 @@ func _edit(object: Object) -> void:
 
 ## Snap hexworld nodes to the hexword tiles
 func _process(_delta: float) -> void:
-	if _edited_object:
+	if _edited_object and _edited_object.is_inside_tree():
 		var ray_params := PhysicsRayQueryParameters3D.create(_edited_object.global_position + Vector3.UP * 10., _edited_object.global_position + Vector3.DOWN * 10.)
 		ray_params.collision_mask = Utils.get_collision_layer("HexworldEditor")
 		var ray_result := _edited_object.get_world_3d().direct_space_state.intersect_ray(ray_params)
