@@ -27,6 +27,8 @@ var _preview_instance: MeshInstance3D = _prepare_preview_instance()
 
 var _edited_object: HexworldNode
 
+var _right_click_consumed: bool
+
 
 func _init() -> void:
 	EditorInterface.get_selection().selection_changed.connect(func () -> void:
@@ -106,18 +108,19 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 		else:
 			_current_preview_tile = null
 
-		var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
+		var button := mouse as InputEventMouseButton
 		var right_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
+		var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
 
 		if _hovered_tile:
-			var button := mouse as InputEventMouseButton
 			if right_pressed:
 				hexworld.remove_tile(_hovered_tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-			elif button and button.shift_pressed:
-				if button.pressed and button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP:
+				_right_click_consumed = true
+			elif button and button.pressed and button.shift_pressed:
+				if button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP:
 					_hovered_tile.position.y += 1
-				elif button.pressed and button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN:
+				elif button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN:
 					_hovered_tile.position.y -= 1
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 		elif _current_preview_tile:
@@ -125,6 +128,17 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				hexworld.add_tile(_current_preview_tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 				_current_preview_tile = null
+
+		if right_pressed:
+			# always stop event when right pressed to disable camera rotation
+			after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+
+		if _right_click_consumed:
+			var is_right_held := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
+			if is_right_held:
+				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+			else:
+				_right_click_consumed = false
 
 		_preview_tile(_current_preview_tile)
 

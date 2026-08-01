@@ -26,9 +26,11 @@ static func vec2_to_direction(vec2: Vector2) -> int:
 var _floor_multi: MultiMesh
 
 ## Flag set when any value inside any tile changes, in which case we rerender.
-var _tile_changed: bool = false
+var _tile_changed: bool = true
 
 var index: Dictionary[int, HexworldTile] = {}
+
+var _cached_colliders: Dictionary[int, HexBody3D] = {}
 
 
 func force_update() -> void:
@@ -40,11 +42,13 @@ func remove_tile(tile: HexworldTile) -> void:
 	var idx := tiles.find(tile)
 	if idx >= 0:
 		tiles.remove_at(idx)
+	force_update()
 
 
 func add_tile(tile: HexworldTile) -> void:
 	if not index.has(tile.key):
 		tiles.append(tile)
+	force_update()
 
 
 func get_tile_in_direction(tile: HexworldTile, direction: int) -> HexworldTile:
@@ -71,6 +75,14 @@ func _enter_tree() -> void:
 	_update_floor()
 
 
+func _exit_tree() -> void:
+	for key in _cached_colliders:
+		var body := _cached_colliders[key] as HexBody3D
+		if is_instance_valid(body):
+			body.queue_free()
+	_cached_colliders.clear()
+
+
 func _create_floor() -> void:
 	if not has_node("MultiMeshInstance"):
 		var floor_multi_instance := MultiMeshInstance3D.new()
@@ -86,22 +98,14 @@ func _create_floor() -> void:
 		floor_multi_instance.set_layer_mask_value(5, true)
 
 
-func _process(_delta: float) -> void:
-	_update_floor()
-
-
 func _update_floor() -> void:
-	var valid_tiles := tiles.filter(func (tile: HexworldTile) -> bool: return tile != null) if Engine.is_editor_hint() else tiles
-
-	# Would be nice to find better way to find out array was changed.
-	if _floor_multi.instance_count == valid_tiles.size() and not _tile_changed:
+	if not _tile_changed:
 		return
 
 	index = {}
+	var valid_tiles := tiles.filter(func (tile: HexworldTile) -> bool: return tile != null) if Engine.is_editor_hint() else tiles
 
-	# Decide how to provide shapes, but for that I need to decide whether this
-	# addon is only for floor...
-	_floor_multi.instance_count = tiles.size()
+	_floor_multi.instance_count = valid_tiles.size()
 	for idx in range(valid_tiles.size()):
 		var tile := valid_tiles[idx] as HexworldTile
 		_floor_multi.set_instance_color(idx, tile.color)
@@ -118,28 +122,44 @@ func _update_floor() -> void:
 			var lowest_y := heights.min() as int
 			var height_mul := tile.coordinate.y - lowest_y
 			var scale_y := maxf(1, height_mul)
-			# todo: go over again whether it makes sense
 			transf = transf.scaled_local(Vector3(1, scale_y, 1))
 			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.TILE_HEIGHT / 2., 0))
 		_floor_multi.set_instance_transform(idx, transf)
-		if not tile.changed.is_connected(_flag_tile_changed):
-			tile.changed.connect(_flag_tile_changed)
 		index[tile.key] = tile
 
 	var shape := preload("./tile_meshes/floor_tile_shape.tres")
-	for node in find_children("Collider*", "", false, false):
-		remove_child(node)
-		node.queue_free()
-	for idx in range(valid_tiles.size()):
-		var tile := valid_tiles[idx] as HexworldTile
-		var body := HexBody3D.new(tile)
-		var collider := CollisionShape3D.new()
-		collider.shape = shape
-		body.add_child(collider)
-		body.name = "Collider%s" % idx
-		add_child(body)
-		body.collision_layer = Utils.get_collision_layer("HexworldEditor")
-		body.transform = tile.get_transform()
+
+	var new_keys: Dictionary[int, bool] = {}
+	for tile in valid_tiles:
+		new_keys[tile.key] = true
+
+	var keys_to_remove: Array[int] = []
+	for key in _cached_colliders:
+		if not new_keys.has(key):
+			keys_to_remove.append(key)
+	for key in keys_to_remove:
+		var body := _cached_colliders[key] as HexBody3D
+		if is_instance_valid(body):
+			remove_child(body)
+			body.queue_free()
+		_cached_colliders.erase(key)
+
+	for tile in valid_tiles:
+		if not _cached_colliders.has(tile.key):
+			var new_body := HexBody3D.new(tile)
+			var collider := CollisionShape3D.new()
+			collider.shape = shape
+			new_body.add_child(collider)
+			new_body.name = "Collider_" + str(tile.key)
+			add_child(new_body)
+			new_body.collision_layer = Utils.get_collision_layer("HexworldEditor")
+			_cached_colliders[tile.key] = new_body
+
+	for key in _cached_colliders:
+		var body: HexBody3D = _cached_colliders[key]
+		if is_instance_valid(body):
+			body.tile = index[key]
+			body.transform = index[key].get_transform()
 
 	_tile_changed = false
 
