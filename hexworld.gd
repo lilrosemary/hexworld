@@ -33,9 +33,12 @@ var index: Dictionary[int, HexworldTile] = {}
 var _cached_colliders: Dictionary[int, HexBody3D] = {}
 
 
+func _process(_delta: float) -> void:
+	_update_floor()
+
+
 func force_update() -> void:
 	_tile_changed = true
-	_update_floor()
 
 
 func remove_tile(tile: HexworldTile) -> void:
@@ -165,7 +168,3 @@ func _update_floor() -> void:
 			body.transform = index[key].get_transform()
 
 	_tile_changed = false
-
-
-func _flag_tile_changed() -> void:
-	_tile_changed = true

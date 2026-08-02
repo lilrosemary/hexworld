@@ -29,6 +29,11 @@ var _edited_object: HexworldNode
 
 var _right_click_consumed: bool
 
+## Whether edit action are being recording into existing "batch"
+var _action_started := false
+
+## State of the hexworld.tiles when we started current batch of edit actions
+var _action_start_tiles: Array[HexworldTile]
 
 func _init() -> void:
 	EditorInterface.get_selection().selection_changed.connect(func () -> void:
@@ -115,7 +120,7 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 
 		if _hovered_tile:
 			if right_pressed:
-				hexworld.remove_tile(_hovered_tile)
+				_remove_tile(hexworld, _hovered_tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 				_right_click_consumed = true
 			elif button and Input.is_key_label_pressed(KEY_SHIFT): # button.shift_pressed is always false on unpress event
@@ -128,7 +133,7 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 		elif _current_preview_tile:
 			if left_pressed:
-				hexworld.add_tile(_current_preview_tile)
+				_add_tile(hexworld, _current_preview_tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 				_current_preview_tile = null
 
@@ -142,6 +147,9 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 			else:
 				_right_click_consumed = false
+
+		if button and not button.pressed:
+			_commit_action(hexworld)
 
 		_preview_tile(_current_preview_tile)
 
@@ -198,3 +206,35 @@ func _find_hovered_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld
 		return hexbody.tile
 	else:
 		return null
+
+
+## Remove tile as part of current batch of edits
+func _remove_tile(hexworld: Hexworld, tile: HexworldTile) -> void:
+	if not _action_started:
+		_action_started = true
+		_action_start_tiles = hexworld.tiles.duplicate()
+	hexworld.remove_tile(tile)
+
+
+## Add tile as part of current batch of edits
+func _add_tile(hexworld: Hexworld, tile: HexworldTile) -> void:
+	if not _action_started:
+		_action_started = true
+		_action_start_tiles = hexworld.tiles.duplicate()
+	hexworld.add_tile(tile)
+
+
+## Ends current batch of edit actions storing them in undo history as single
+## step.
+func _commit_action(hexworld: Hexworld) -> void:
+	if _action_start_tiles == hexworld.tiles:
+		return
+	var history := get_undo_redo()
+	history.create_action("Edit hexworld")
+	history.add_do_property(hexworld, "tiles", hexworld.tiles)
+	history.add_undo_property(hexworld, "tiles", _action_start_tiles)
+	history.add_do_method(hexworld, "force_update")
+	history.add_undo_method(hexworld, "force_update")
+	history.commit_action()
+	_action_start_tiles = []
+	_action_started = false
