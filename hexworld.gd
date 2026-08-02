@@ -102,8 +102,12 @@ func _update_floor() -> void:
 	if not _tile_changed:
 		return
 
-	index = {}
-	var valid_tiles := tiles.filter(func (tile: HexworldTile) -> bool: return tile != null) if Engine.is_editor_hint() else tiles
+	var valid_tiles: Array[HexworldTile]
+	valid_tiles.assign(tiles.filter(func (tile: HexworldTile) -> bool: return tile != null) if Engine.is_editor_hint() else tiles)
+
+	# index first so get_tile_in_direction works
+	for tile in valid_tiles:
+		index[tile.key] = tile
 
 	_floor_multi.instance_count = valid_tiles.size()
 	for idx in range(valid_tiles.size()):
@@ -125,7 +129,6 @@ func _update_floor() -> void:
 			transf = transf.scaled_local(Vector3(1, scale_y, 1))
 			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.TILE_HEIGHT / 2., 0))
 		_floor_multi.set_instance_transform(idx, transf)
-		index[tile.key] = tile
 
 	var shape := preload("./tile_meshes/floor_tile_shape.tres")
 
