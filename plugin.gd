@@ -78,7 +78,8 @@ func _edit(object: Object) -> void:
 ## Snap hexworld nodes to the hexword tiles
 func _process(_delta: float) -> void:
 	if _edited_object and _edited_object.is_inside_tree():
-		var ray_params := PhysicsRayQueryParameters3D.create(_edited_object.global_position + Vector3.UP * 10., _edited_object.global_position + Vector3.DOWN * 10.)
+		var ray_params := PhysicsRayQueryParameters3D.create(_edited_object.global_position + Vector3.UP * 50., _edited_object.global_position + Vector3.DOWN * 50.)
+		ray_params.collide_with_bodies = true
 		ray_params.collision_mask = Utils.get_collision_layer("HexworldEditor")
 		var ray_result := _edited_object.get_world_3d().direct_space_state.intersect_ray(ray_params)
 		if ray_result:
@@ -117,11 +118,13 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 				hexworld.remove_tile(_hovered_tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 				_right_click_consumed = true
-			elif button and button.pressed and button.shift_pressed:
-				if button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP:
+			elif button and Input.is_key_label_pressed(KEY_SHIFT): # button.shift_pressed is always false on unpress event
+				if button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP and button.pressed:
 					_hovered_tile.position.y += 1
-				elif button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN:
+					hexworld.force_update()
+				elif button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN and button.pressed:
 					_hovered_tile.position.y -= 1
+					hexworld.force_update()
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 		elif _current_preview_tile:
 			if left_pressed:
