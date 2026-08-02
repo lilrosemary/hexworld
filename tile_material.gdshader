@@ -72,9 +72,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_scale;
 	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, mixer) * COLOR.rgb;
 
-	// Dumbass idea: the darkening might change color from reddish to blue
-	// depending on time of day.
-	const vec3 LIGHT_MUL = vec3(1.3, 1.3, 1.3);
+	const vec3 LIGHT_MUL = vec3(1, 1, 1);
 	const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
 	const float LIGHT_RADIUS = 0.487;
 	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * is_inside_hexagon(v_vertex, LIGHT_RADIUS));
