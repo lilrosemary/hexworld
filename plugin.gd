@@ -18,6 +18,7 @@ static func _prepare_preview_instance() -> MultiMeshInstance3D:
 	var multi := MultiMesh.new()
 	multi.mesh = HexworldTile.tile_mesh
 	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_custom_data = true
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = multi
 	instance.visible = false
@@ -65,6 +66,11 @@ var _target_height := 0
 
 var _height_delta := 1
 
+var _material: StringName
+
+## Materials available when last checked, to detect added/removed directories
+var _known_materials: Array[StringName]
+
 ## Keys of tiles already moved by SHIFT_HEIGHT during current click/drag, so
 ## each one moves only once
 var _stroke_shifted_keys: Dictionary[int, bool]
@@ -95,7 +101,12 @@ func _init() -> void:
 func _enter_tree() -> void:
 	_register_setting(HexworldTile.SETTING_RADIUS, HexworldTile.DEFAULT_RADIUS)
 	_register_setting(HexworldTile.SETTING_HEIGHT, HexworldTile.DEFAULT_HEIGHT)
+	_register_setting(HexworldMaterial.SETTING_DIRECTORY, HexworldMaterial.DEFAULT_DIRECTORY, PROPERTY_HINT_DIR, "")
 	ProjectSettings.settings_changed.connect(_on_project_settings_changed)
+	var filesystem := EditorInterface.get_resource_filesystem()
+	filesystem.filesystem_changed.connect(_on_filesystem_changed)
+	filesystem.resources_reimported.connect(_on_resources_reimported)
+	_known_materials = HexworldMaterial.list_available()
 	add_custom_type("Hexworld", "Node3D", Hexworld, EditorInterface.get_editor_theme().get_icon("Editor", "GridMap"))
 	var root := EditorInterface.get_edited_scene_root()
 	if root:
@@ -105,6 +116,9 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
+	var filesystem := EditorInterface.get_resource_filesystem()
+	filesystem.filesystem_changed.disconnect(_on_filesystem_changed)
+	filesystem.resources_reimported.disconnect(_on_resources_reimported)
 	_edit(null)
 	if is_instance_valid(_highlight_instance):
 		_highlight_instance.queue_free()
@@ -123,6 +137,7 @@ func _edit(object: Object) -> void:
 		_brush_size = _editor.brush_size
 		_target_height = _editor.target_height
 		_height_delta = _editor.height_delta
+		_material = _editor.current_material
 		remove_control_from_bottom_panel(_editor)
 		_editor.queue_free()
 		_editor = null
@@ -132,6 +147,7 @@ func _edit(object: Object) -> void:
 				_preview_instance.queue_free()
 			_preview_instance = _prepare_preview_instance()
 			hexworld.add_child(_preview_instance)
+		_preview_instance.material_override = hexworld.get_floor_material()
 		if not is_instance_valid(_highlight_instance) or _highlight_instance.get_parent() != hexworld:
 			if is_instance_valid(_highlight_instance):
 				_highlight_instance.queue_free()
@@ -143,6 +159,8 @@ func _edit(object: Object) -> void:
 		editor.brush_size = _brush_size
 		editor.target_height = _target_height
 		editor.height_delta = _height_delta
+		editor.current_material = _material
+		editor.reload_materials_requested.connect(_reload_materials)
 		_editor = editor
 		add_control_to_bottom_panel(editor, "Hexworld")
 
@@ -234,6 +252,14 @@ func _apply_tool(hexworld: Hexworld) -> bool:
 					if not _stroke_shifted_keys.has(tile.key):
 						_stroke_shifted_keys[tile.key] = true
 						_set_tile_height(hexworld, tile, tile.height + _editor.height_delta)
+		HexworldEditor.Tool.PAINT:
+			if _hovered_tile:
+				if Input.is_key_label_pressed(KEY_CTRL):
+					_editor.current_material = hexworld.get_tile_material(_hovered_tile)
+				else:
+					var material := hexworld.normalize_material(_editor.get_effective_material())
+					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+						_set_tile_material(hexworld, tile, material)
 	# hovering existing tile counts too, so clicks that miss empty space in
 	# ADD don't fall through and deselect the hexworld
 	return _hovered_tile != null or not _current_preview_tiles.is_empty()
@@ -242,8 +268,10 @@ func _apply_tool(hexworld: Hexworld) -> bool:
 func _preview_tiles(tiles: Array[HexworldTile]) -> void:
 	var multi := _preview_instance.multimesh
 	multi.instance_count = tiles.size()
+	var layer := _editor.hexworld.get_material_layer(_editor.get_effective_material())
 	for idx in range(tiles.size()):
 		multi.set_instance_transform(idx, tiles[idx].get_transform())
+		multi.set_instance_custom_data(idx, Color(layer, 0, 0, 0))
 	_preview_instance.visible = not tiles.is_empty()
 
 
@@ -261,10 +289,12 @@ func _get_brush_new_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[Hex
 	var out: Array[HexworldTile]
 	if not center:
 		return out
+	var material := hexworld.normalize_material(_editor.get_effective_material())
 	for coord in HexworldTile.coordinates_in_range(center.coordinate, _editor.brush_size - 1):
 		if not hexworld.find_tile(coord):
 			var tile := HexworldTile.new()
 			tile.position = coord
+			tile.material = material
 			out.append(tile)
 	return out
 
@@ -313,20 +343,49 @@ func _find_hovered_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld
 
 
 ## Add project setting with given default unless it already exists
-func _register_setting(setting_name: String, default: float) -> void:
+func _register_setting(setting_name: String, default: Variant, hint: PropertyHint = PROPERTY_HINT_RANGE, hint_string: String = "0.01,10,0.001,or_greater") -> void:
 	if not ProjectSettings.has_setting(setting_name):
 		ProjectSettings.set_setting(setting_name, default)
 	ProjectSettings.set_initial_value(setting_name, default)
 	ProjectSettings.add_property_info({
 		"name": setting_name,
-		"type": TYPE_FLOAT,
-		"hint": PROPERTY_HINT_RANGE,
-		"hint_string": "0.01,10,0.001,or_greater",
+		"type": typeof(default),
+		"hint": hint,
+		"hint_string": hint_string,
 	})
+
+
+## Load material textures again in all hexworlds of edited scene and in the
+## editor panel.
+func _reload_materials() -> void:
+	HexworldMaterial.clear_cache()
+	_known_materials = HexworldMaterial.list_available()
+	var root := EditorInterface.get_edited_scene_root()
+	if root:
+		for hexworld: Hexworld in root.find_children("", "Hexworld"):
+			hexworld.reload_materials()
+			hexworld.notify_property_list_changed()
+	if _editor:
+		_editor.refresh_materials()
+
+
+## Reload materials when a material directory was added or removed
+func _on_filesystem_changed() -> void:
+	if HexworldMaterial.list_available(true) != _known_materials:
+		_reload_materials()
+
+
+## Reload materials when any of their textures was reimported
+func _on_resources_reimported(resources: PackedStringArray) -> void:
+	var dir := HexworldMaterial.get_directory()
+	if Array(resources).any(func (path: String) -> bool: return path.begins_with(dir)):
+		_reload_materials()
 
 
 ## Rebuild all hexworlds in edited scene when tile size changes
 func _on_project_settings_changed() -> void:
+	if HexworldMaterial.list_available(true) != _known_materials:
+		_reload_materials()
 	var radius := HexworldTile.tile_radius
 	var height := HexworldTile.tile_height
 	HexworldTile.reload_settings()
@@ -363,6 +422,20 @@ func _set_tile_height(hexworld: Hexworld, tile: HexworldTile, y: int) -> void:
 	var new_tile := HexworldTile.new()
 	new_tile.position = Vector3i(tile.position.x, y, tile.position.z)
 	new_tile.color = tile.color
+	new_tile.material = tile.material
+	_remove_tile(hexworld, tile)
+	_add_tile(hexworld, new_tile)
+
+
+## Change tile's material as part of current batch of edits. Replaces the
+## tile like [method _set_tile_height].
+func _set_tile_material(hexworld: Hexworld, tile: HexworldTile, material: StringName) -> void:
+	if tile.material == material:
+		return
+	var new_tile := HexworldTile.new()
+	new_tile.position = tile.position
+	new_tile.color = tile.color
+	new_tile.material = material
 	_remove_tile(hexworld, tile)
 	_add_tile(hexworld, new_tile)
 

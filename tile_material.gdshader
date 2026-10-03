@@ -5,14 +5,16 @@ stencil_mode write, compare_always, 1;
 const float COS_30 = cos(radians(30.));
 
 uniform vec4 albedo : source_color = vec4(1., 1., 1., 1.);
-uniform sampler2D texture_albedo : source_color, filter_nearest_mipmap, repeat_enable;
-uniform sampler2D texture_side_albedo : source_color, filter_nearest_mipmap, repeat_enable;
+// Textures of all materials used by the hexworld, one layer per material, see
+// HexworldMaterial.create_texture_arrays.
+uniform sampler2DArray texture_albedo : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2DArray texture_side_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 
-uniform sampler2D texture_mask : source_color, filter_nearest_mipmap, repeat_disable;
-uniform sampler2D texture_border : source_color, filter_nearest_mipmap, repeat_disable;
+uniform sampler2DArray texture_mask : source_color, filter_nearest_mipmap, repeat_disable;
+uniform sampler2DArray texture_border : source_color, filter_nearest_mipmap, repeat_disable;
 
-uniform sampler2D texture_normal : hint_roughness_normal, filter_nearest_mipmap, repeat_enable;
-uniform sampler2D texture_side_normal : hint_roughness_normal, filter_nearest_mipmap, repeat_enable;
+uniform sampler2DArray texture_normal : hint_normal, filter_nearest_mipmap, repeat_enable;
+uniform sampler2DArray texture_side_normal : hint_normal, filter_nearest_mipmap, repeat_enable;
 uniform float normal_scale : hint_range(-16.0, 16.0);
 
 varying vec3 world_uv;
@@ -20,6 +22,9 @@ varying vec3 v_normal;
 varying float scale_y;
 varying vec2 v_vertex;
 varying float size_scale;
+// Texture array layer of the tile's material, taken from INSTANCE_CUSTOM.r.
+// The remaining custom channels are free (e.g. for neighbour materials).
+varying flat int material_layer;
 
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
@@ -46,6 +51,7 @@ void vertex() {
 	BINORMAL += vec3(0.0, 1.0, 0.0) * abs(normal.z);
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
+	material_layer = int(round(INSTANCE_CUSTOM.r));
 	size_scale = tile_radius / 0.5;
 	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
 	v_vertex = VERTEX.xz / size_scale;
@@ -65,13 +71,14 @@ void fragment() {
 	vec2 side_uv = UV * vec2(size_scale, scale_y) * vec2(3.06, 0.55);
 	vec2 top_uv = mix(side_uv, world_uv.xz, v_normal.y);
 
-	vec4 albedo_tex = texture(texture_albedo, top_uv);
-	vec4 albedo_side_tex = texture(texture_side_albedo, side_uv);
-	vec3 top_normal = texture(texture_normal, top_uv).rgb;
-	vec3 side_normal = texture(texture_side_normal, side_uv).rgb;
+	float layer = float(material_layer);
+	vec4 albedo_tex = texture(texture_albedo, vec3(top_uv, layer));
+	vec4 albedo_side_tex = texture(texture_side_albedo, vec3(side_uv, layer));
+	vec3 top_normal = texture(texture_normal, vec3(top_uv, layer)).rgb;
+	vec3 side_normal = texture(texture_side_normal, vec3(side_uv, layer)).rgb;
 	// todo: mask texture can be encoded into side tex alpha.
-	vec4 mask_tex = texture(texture_mask, side_uv);
-	vec4 border_tex = texture(texture_border, side_uv);
+	vec4 mask_tex = texture(texture_mask, vec3(side_uv, layer));
+	vec4 border_tex = texture(texture_border, vec3(side_uv, layer));
 
 	vec3 side_albedo = mix(albedo_side_tex.rgb, border_tex.rgb, round(border_tex.a));
 

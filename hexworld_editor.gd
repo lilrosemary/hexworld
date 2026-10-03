@@ -2,6 +2,9 @@
 @tool
 extends Control
 
+## Emitted when user asks to load material textures again
+signal reload_materials_requested
+
 @export var hexworld: Hexworld
 
 ## Tool applied by left click in the 3D viewport
@@ -28,6 +31,13 @@ var height_delta := 1:
 		height_delta = v
 		_update_ui()
 
+## Name of the material new tiles get and the PAINT tool applies. Empty means
+## the hexworld's default material.
+var current_material: StringName:
+	set(v):
+		current_material = v
+		_update_ui()
+
 @onready var _add_button := %AddTool as Button
 
 @onready var _remove_button := %RemoveTool as Button
@@ -35,6 +45,8 @@ var height_delta := 1:
 @onready var _set_height_button := %SetHeightTool as Button
 
 @onready var _shift_height_button := %ShiftHeightTool as Button
+
+@onready var _paint_button := %PaintTool as Button
 
 @onready var _brush_size_input := %BrushSize as SpinBox
 
@@ -46,16 +58,47 @@ var height_delta := 1:
 
 @onready var _delta_input := %Delta as SpinBox
 
+@onready var _material_row := %MaterialRow as Control
+
+@onready var _materials_list := %Materials as ItemList
+
+@onready var _reload_materials_button := %ReloadMaterials as Button
+
+
+## Name of the material the tools use, resolving the default.
+func get_effective_material() -> StringName:
+	if current_material:
+		return current_material
+	return hexworld.default_material if hexworld else &""
+
+
+## Fill the material palette with currently available materials.
+func refresh_materials() -> void:
+	if not is_node_ready():
+		return
+	_materials_list.clear()
+	for material_name in HexworldMaterial.list_available():
+		var hex_material := HexworldMaterial.find(material_name)
+		var icon := hex_material.get_texture(HexworldMaterial.Slot.ALBEDO) if hex_material else null
+		var idx := _materials_list.add_item(material_name, icon)
+		_materials_list.set_item_metadata(idx, material_name)
+		if not hex_material:
+			_materials_list.set_item_tooltip(idx, "%s (failed to load, see output)" % material_name)
+	_update_ui()
+
 
 func _ready() -> void:
 	_add_button.pressed.connect(func () -> void: current_tool = Tool.ADD)
 	_remove_button.pressed.connect(func () -> void: current_tool = Tool.REMOVE)
 	_set_height_button.pressed.connect(func () -> void: current_tool = Tool.SET_HEIGHT)
 	_shift_height_button.pressed.connect(func () -> void: current_tool = Tool.SHIFT_HEIGHT)
+	_paint_button.pressed.connect(func () -> void: current_tool = Tool.PAINT)
+	_materials_list.item_selected.connect(func (idx: int) -> void: current_material = _materials_list.get_item_metadata(idx))
+	_reload_materials_button.pressed.connect(func () -> void: reload_materials_requested.emit())
 	_brush_size_input.value_changed.connect(func (value: float) -> void: brush_size = int(value))
 	_height_input.value_changed.connect(func (value: float) -> void: target_height = int(value))
 	_delta_input.value_changed.connect(func (value: float) -> void: height_delta = int(value))
-	_update_ui()
+	refresh_materials()
 
 
 func _update_ui() -> void:
@@ -65,11 +108,18 @@ func _update_ui() -> void:
 	_remove_button.set_pressed_no_signal(current_tool == Tool.REMOVE)
 	_set_height_button.set_pressed_no_signal(current_tool == Tool.SET_HEIGHT)
 	_shift_height_button.set_pressed_no_signal(current_tool == Tool.SHIFT_HEIGHT)
+	_paint_button.set_pressed_no_signal(current_tool == Tool.PAINT)
 	_brush_size_input.set_value_no_signal(brush_size)
 	_height_input.set_value_no_signal(target_height)
 	_height_row.visible = current_tool == Tool.SET_HEIGHT
 	_delta_input.set_value_no_signal(height_delta)
 	_delta_row.visible = current_tool == Tool.SHIFT_HEIGHT
+	_material_row.visible = current_tool in [Tool.ADD, Tool.PAINT]
+	var selected := get_effective_material()
+	_materials_list.deselect_all()
+	for idx in range(_materials_list.item_count):
+		if _materials_list.get_item_metadata(idx) == selected:
+			_materials_list.select(idx)
 
 
 enum Tool {
@@ -81,4 +131,6 @@ enum Tool {
 	SET_HEIGHT,
 	## Add height_delta to y coordinate of hovered tiles
 	SHIFT_HEIGHT,
+	## Set material of hovered tiles to current_material
+	PAINT,
 }

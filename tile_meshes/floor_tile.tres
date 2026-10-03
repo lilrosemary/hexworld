@@ -1,23 +1,11 @@
 [gd_resource type="CylinderMesh" format=3 uid="uid://dc1o0pr21uysa"]
 
 [ext_resource type="Shader" uid="uid://cdl0hcyhbyg7x" path="res://addons/hexworld/tile_material.gdshader" id="1_nk3jl"]
-[ext_resource type="Texture2D" uid="uid://b7n41fsy1tuy6" path="res://resources/hexworld_textures/grass.png" id="2_lmvnq"]
-[ext_resource type="Texture2D" uid="uid://diwdqdpxwwm3n" path="res://resources/hexworld_textures/grass_border.png" id="3_vtelk"]
-[ext_resource type="Texture2D" uid="uid://sqk5vb2a2ut6" path="res://resources/hexworld_textures/grass_mask.png" id="4_1eol0"]
-[ext_resource type="Texture2D" uid="uid://b8m7i02mp7a1r" path="res://resources/hexworld_textures/grass_normal.png" id="5_cg7bs"]
-[ext_resource type="Texture2D" uid="uid://cqgbt65d5bruy" path="res://resources/hexworld_textures/grass_side.png" id="6_8xhbb"]
-[ext_resource type="Texture2D" uid="uid://ocx1vbu1efbs" path="res://resources/hexworld_textures/grass_side_normal.png" id="7_sfp07"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_nk3jl"]
 render_priority = 0
 shader = ExtResource("1_nk3jl")
 shader_parameter/albedo = Color(1, 1, 1, 1)
-shader_parameter/texture_albedo = ExtResource("2_lmvnq")
-shader_parameter/texture_side_albedo = ExtResource("6_8xhbb")
-shader_parameter/texture_mask = ExtResource("4_1eol0")
-shader_parameter/texture_border = ExtResource("3_vtelk")
-shader_parameter/texture_normal = ExtResource("5_cg7bs")
-shader_parameter/texture_side_normal = ExtResource("7_sfp07")
 shader_parameter/normal_scale = 1.6380008378049986
 shader_parameter/uv1_scale = Vector3(1, 1, 1)
 shader_parameter/uv1_offset = Vector3(0.5, 0, 0)

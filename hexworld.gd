@@ -40,18 +40,32 @@ var tiles: Array[HexworldTile]:
 		force_update()
 
 ## Compact text serialization of [member tiles] used for saving the scene. One
-## tile per line in format `x y z [color]`, sorted by z and x so the scene
-## file produces readable diffs. Color is a html hex string and is omitted when
-## white.
+## tile per line in format `x y z [material] [#color]`, sorted by z and x so
+## the scene file produces readable diffs. Material is omitted for tiles using
+## [member default_material], color is a html hex string prefixed by `#` and
+## is omitted when white.
 @export_storage var tile_data: String:
 	get:
 		return _serialize_tiles()
 	set(v):
 		tiles = _deserialize_tiles(v)
 
+## Material of tiles which don't specify one, see [member HexworldTile.material].
+@export var default_material: StringName = &"grass":
+	set(v):
+		default_material = v
+		force_update()
+
 ## Stored refernce to the multimesh used by floor instance. Populated when node
 ## enters tree.
 var _floor_multi: MultiMesh
+
+## Material of the floor multimesh, its texture arrays contain materials of
+## [member _material_layers].
+var _floor_material: ShaderMaterial
+
+## Texture array layer of each material loaded into [member _floor_material].
+var _material_layers: Dictionary[StringName, int] = {}
 
 ## Flag set when any value inside any tile changes, in which case we rerender.
 var _tile_changed: bool = true
@@ -124,6 +138,40 @@ func find_area_tiles(center: Vector3i, max_distance: int, require_all: bool = fa
 	return out
 
 
+## Name of the material given tile is drawn with.
+func get_tile_material(tile: HexworldTile) -> StringName:
+	return tile.material if tile.material else default_material
+
+
+## Value of [member HexworldTile.material] for a tile drawn with given
+## material, so tiles with the default material keep following it.
+func normalize_material(material_name: StringName) -> StringName:
+	return &"" if material_name == default_material else material_name
+
+
+## Layer of given material (empty = default) in floor texture arrays.
+## Materials which are not loaded yet get the default material's layer until
+## the next floor update.
+func get_material_layer(material_name: StringName) -> int:
+	var key := material_name if material_name else default_material
+	return _material_layers.get(key, _material_layers.get(default_material, 0))
+
+
+## Shader material the tiles are drawn with. Can be used to draw tiles outside
+## of the hexworld (e.g. previews) with the same textures.
+func get_floor_material() -> ShaderMaterial:
+	if not _floor_material:
+		_floor_material = HexworldTile.tile_mesh.surface_get_material(0).duplicate() as ShaderMaterial
+	return _floor_material
+
+
+## Rebuild floor texture arrays on next update. Call
+## [method HexworldMaterial.clear_cache] first for changed textures to load.
+func reload_materials() -> void:
+	_material_layers.clear()
+	force_update()
+
+
 ## Throw away generated meshes and colliders and create them again. Needs to
 ## be called after tile size changes.
 func rebuild() -> void:
@@ -132,6 +180,12 @@ func rebuild() -> void:
 		_floor_multi.mesh = HexworldTile.tile_mesh
 	_update_floor_instance_params()
 	force_update()
+
+
+func _validate_property(property: Dictionary) -> void:
+	if property["name"] == "default_material":
+		property["hint"] = PROPERTY_HINT_ENUM_SUGGESTION
+		property["hint_string"] = ",".join(HexworldMaterial.list_available())
 
 
 func _enter_tree() -> void:
@@ -167,6 +221,7 @@ func _create_floor() -> void:
 		_floor_multi.mesh = HexworldTile.tile_mesh
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
+		_floor_multi.use_custom_data = true
 		floor_multi_instance.multimesh = _floor_multi
 		floor_multi_instance.layers = 0b100
 		floor_multi_instance.gi_mode = GeometryInstance3D.GI_MODE_STATIC
@@ -174,10 +229,11 @@ func _create_floor() -> void:
 	_update_floor_instance_params()
 
 
-## Pass current tile size to the tile shader.
+## Pass current tile size and material to the tile shader.
 func _update_floor_instance_params() -> void:
 	var floor_multi_instance := get_node_or_null("MultiMeshInstance") as MultiMeshInstance3D
 	if floor_multi_instance:
+		floor_multi_instance.material_override = get_floor_material()
 		floor_multi_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
 
 
@@ -190,11 +246,13 @@ func _update_floor() -> void:
 
 	# index first so get_tile_in_direction works
 	_reindex()
+	_update_materials(valid_tiles)
 
 	_floor_multi.instance_count = valid_tiles.size()
 	for idx in range(valid_tiles.size()):
 		var tile := valid_tiles[idx] as HexworldTile
 		_floor_multi.set_instance_color(idx, tile.color)
+		_floor_multi.set_instance_custom_data(idx, Color(get_material_layer(tile.material), 0, 0, 0))
 		var heights := [
 			get_tile_in_direction(tile, 0),
 			get_tile_in_direction(tile, 1),
@@ -219,6 +277,36 @@ func _update_floor() -> void:
 
 	_update_colliders()
 	_tile_changed = false
+
+
+## Rebuild floor texture arrays unless they already contain all materials
+## used by the tiles. In editor all available materials are loaded, so
+## painting with a new one doesn't need a rebuild and previews can use it.
+func _update_materials(valid_tiles: Array[HexworldTile]) -> void:
+	var used: Dictionary[StringName, bool] = {}
+	if default_material:
+		used[default_material] = true
+	for tile in valid_tiles:
+		used[get_tile_material(tile)] = true
+	if Engine.is_editor_hint():
+		for material_name in HexworldMaterial.list_available():
+			used[material_name] = true
+	if used.keys().all(func (material_name: StringName) -> bool: return _material_layers.has(material_name)):
+		return
+
+	var names: Array[StringName]
+	names.assign(used.keys())
+	names.sort_custom(func (a: StringName, b: StringName) -> bool: return a < b)
+	var materials: Array[HexworldMaterial]
+	_material_layers.clear()
+	for material_name in names:
+		var material := HexworldMaterial.find(material_name)
+		_material_layers[material_name] = materials.size()
+		materials.append(material if material else HexworldMaterial.get_placeholder())
+	var shader_material := get_floor_material()
+	var arrays := HexworldMaterial.create_texture_arrays(materials)
+	for slot: HexworldMaterial.Slot in arrays:
+		shader_material.set_shader_parameter(HexworldMaterial.SLOT_UNIFORMS[slot], arrays[slot])
 
 
 ## Create and free tile physics bodies so there is exactly one for each indexed
@@ -279,8 +367,10 @@ func _serialize_tiles() -> String:
 	var lines := PackedStringArray()
 	for tile in sorted:
 		var line := "%d %d %d" % [tile.position.x, tile.position.y, tile.position.z]
+		if tile.material and tile.material != default_material:
+			line += " " + tile.material
 		if tile.color != Color.WHITE:
-			line += " " + tile.color.to_html(tile.color.a < 1.)
+			line += " #" + tile.color.to_html(tile.color.a < 1.)
 		lines.append(line)
 	return "\n".join(lines)
 
@@ -291,12 +381,15 @@ func _deserialize_tiles(data: String) -> Array[HexworldTile]:
 		var parts := line.strip_edges().split(" ", false)
 		if parts.is_empty():
 			continue
-		if parts.size() < 3 or parts.size() > 4:
+		if parts.size() < 3 or parts.size() > 5:
 			push_error("Hexworld: invalid tile line '%s'" % line)
 			continue
 		var tile := HexworldTile.new()
 		tile.position = Vector3i(parts[0].to_int(), parts[1].to_int(), parts[2].to_int())
-		if parts.size() == 4:
-			tile.color = Color.html(parts[3])
+		for part in parts.slice(3):
+			if part.begins_with("#"):
+				tile.color = Color.html(part)
+			else:
+				tile.material = StringName(part)
 		out.append(tile)
 	return out

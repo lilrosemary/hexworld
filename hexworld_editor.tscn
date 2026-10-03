@@ -52,6 +52,14 @@ toggle_mode = true
 button_group = SubResource("ButtonGroup_tools")
 text = "Raise / lower"
 
+[node name="PaintTool" type="Button" parent="ToolsRow" unique_id=1517388240]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click sets material of highlighted tiles to the selected material. Ctrl + left click picks the material of the hovered tile."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Paint"
+
 [node name="BrushSizeRow" type="HBoxContainer" parent="." unique_id=1847201936]
 layout_mode = 2
 
@@ -103,3 +111,34 @@ min_value = -100.0
 value = 1.0
 allow_greater = true
 allow_lesser = true
+
+[node name="MaterialRow" type="VBoxContainer" parent="." unique_id=1093755201]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Header" type="HBoxContainer" parent="MaterialRow" unique_id=285710364]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="MaterialRow/Header" unique_id=1965230817]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Material"
+
+[node name="ReloadMaterials" type="Button" parent="MaterialRow/Header" unique_id=740381926]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Load material textures again. Done automatically when they are reimported."
+text = "Reload"
+
+[node name="Materials" type="ItemList" parent="MaterialRow" unique_id=1688204573]
+unique_name_in_owner = true
+texture_filter = 1
+custom_minimum_size = Vector2(0, 90)
+layout_mode = 2
+size_flags_vertical = 3
+tooltip_text = "Material of added tiles and of tiles painted by the Paint tool. Materials are directories in the hexworld/materials/directory project setting."
+max_columns = 0
+same_column_width = true
+icon_mode = 0
+fixed_icon_size = Vector2i(48, 48)

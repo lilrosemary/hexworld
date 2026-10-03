@@ -137,6 +137,10 @@ var position: Vector3i
 
 var color: Color = Color.WHITE
 
+## Name of the [HexworldMaterial] the tile is drawn with. Empty means the
+## hexworld's [member Hexworld.default_material].
+var material: StringName
+
 var key: int:
 	get:
 		return compute_key(self.position)
