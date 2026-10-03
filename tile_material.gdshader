@@ -87,14 +87,13 @@ void fragment() {
 	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, v_normal.y) * COLOR.rgb;
 
 	const vec3 LIGHT_MUL = vec3(1, 1, 1);
-	const vec3 BORDER_MUL = vec3(0.5, 0.5, 0.5);
-	// const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
-	const float LIGHT_RADIUS = 0.487;
+	const vec3 BORDER_MUL = vec3(0.6, 0.6, 0.6);
+	const float LIGHT_RADIUS = 0.489;
 	// per tile border and darkening of the top face would turn into noise on
 	// small tiles, so it fades out between half and full default tile size
 	float tile_shading = clamp(size_scale * 2. - 1., 0., 1.);
 	float top_border = mix(1., is_inside_hexagon(v_vertex, LIGHT_RADIUS), tile_shading);
 	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * top_border);
 	// this is absolutely ridiculous
-	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.7, 0.7, 0.7), tile_shading * pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
+	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.75, 0.75, 0.75), tile_shading * pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
 }
