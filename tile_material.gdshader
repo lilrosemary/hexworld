@@ -19,12 +19,15 @@ varying vec3 world_uv;
 varying vec3 v_normal;
 varying float scale_y;
 varying vec2 v_vertex;
+varying float size_scale;
 
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
 
-// Outer radius of the tile in world units, set by Hexworld. Textures and
-// lighting are computed relative to the tile size of 0.5.
+// Outer radius of the tile in world units, set by Hexworld. Textures are
+// mapped in world units so they keep their look regardless of tile size, per
+// tile shading is computed relative to the tile size of 0.5 and disabled for
+// small tiles.
 instance uniform float tile_radius = 0.5;
 
 void vertex() {
@@ -43,8 +46,8 @@ void vertex() {
 	BINORMAL += vec3(0.0, 1.0, 0.0) * abs(normal.z);
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
-	float size_scale = tile_radius / 0.5;
-	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz / size_scale * uv1_scale + uv1_offset;
+	size_scale = tile_radius / 0.5;
+	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
 	v_vertex = VERTEX.xz / size_scale;
 }
 
@@ -57,7 +60,9 @@ float is_inside_hexagon(vec2 p, float r) {
 }
 
 void fragment() {
-	vec2 side_uv = UV * vec2(1., scale_y) * vec2(3.06, 0.55) * 1.0;
+	// UV.x goes once around the tile, so the side texture is scaled by the
+	// tile perimeter to keep its density in world units
+	vec2 side_uv = UV * vec2(size_scale, scale_y) * vec2(3.06, 0.55);
 	vec2 top_uv = mix(side_uv, world_uv.xz, v_normal.y);
 
 	vec4 albedo_tex = texture(texture_albedo, top_uv);
@@ -80,7 +85,11 @@ void fragment() {
 	const vec3 LIGHT_MUL = vec3(1, 1, 1);
 	const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
 	const float LIGHT_RADIUS = 0.487;
-	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * is_inside_hexagon(v_vertex, LIGHT_RADIUS));
+	// per tile border and darkening of the top face would turn into noise on
+	// small tiles, so it fades out between half and full default tile size
+	float tile_shading = clamp(size_scale * 2. - 1., 0., 1.);
+	float top_border = mix(1., is_inside_hexagon(v_vertex, LIGHT_RADIUS), tile_shading);
+	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * top_border);
 	// this is absolutely ridiculous
-	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.7, 0.7, 0.7), pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
+	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.7, 0.7, 0.7), tile_shading * pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
 }
