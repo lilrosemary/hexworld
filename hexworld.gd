@@ -19,7 +19,22 @@ static func vec2_to_direction(vec2: Vector2) -> int:
 
 ########## Static end
 
-@export var tiles: Array[HexworldTile]
+## All tiles of the world. Not stored directly, see [member tile_data].
+var tiles: Array[HexworldTile]:
+	set(v):
+		tiles = v
+		_reindex()
+		force_update()
+
+## Compact text serialization of [member tiles] used for saving the scene. One
+## tile per line in format `x y z [color]`, sorted by z and x so the scene
+## file produces readable diffs. Color is a html hex string and is omitted when
+## white.
+@export_storage var tile_data: String:
+	get:
+		return _serialize_tiles()
+	set(v):
+		tiles = _deserialize_tiles(v)
 
 ## Stored refernce to the multimesh used by floor instance. Populated when node
 ## enters tree.
@@ -148,8 +163,7 @@ func _update_floor() -> void:
 	valid_tiles.assign(tiles.filter(func (tile: HexworldTile) -> bool: return tile != null) if Engine.is_editor_hint() else tiles)
 
 	# index first so get_tile_in_direction works
-	for tile in valid_tiles:
-		index[tile.key] = tile
+	_reindex()
 
 	_floor_multi.instance_count = valid_tiles.size()
 	for idx in range(valid_tiles.size()):
@@ -207,3 +221,43 @@ func _update_floor() -> void:
 			body.transform = index[key].get_transform()
 
 	_tile_changed = false
+
+
+## Rebuild the coordinate index from current tiles
+func _reindex() -> void:
+	index.clear()
+	for tile in tiles:
+		if tile:
+			index[tile.key] = tile
+
+
+func _serialize_tiles() -> String:
+	var sorted: Array[HexworldTile]
+	sorted.assign(tiles.filter(func (tile: HexworldTile) -> bool: return tile != null))
+	sorted.sort_custom(func (a: HexworldTile, b: HexworldTile) -> bool:
+		return a.position.z < b.position.z or (a.position.z == b.position.z and a.position.x < b.position.x)
+	)
+	var lines := PackedStringArray()
+	for tile in sorted:
+		var line := "%d %d %d" % [tile.position.x, tile.position.y, tile.position.z]
+		if tile.color != Color.WHITE:
+			line += " " + tile.color.to_html(tile.color.a < 1.)
+		lines.append(line)
+	return "\n".join(lines)
+
+
+func _deserialize_tiles(data: String) -> Array[HexworldTile]:
+	var out: Array[HexworldTile]
+	for line in data.split("\n", false):
+		var parts := line.strip_edges().split(" ", false)
+		if parts.is_empty():
+			continue
+		if parts.size() < 3 or parts.size() > 4:
+			push_error("Hexworld: invalid tile line '%s'" % line)
+			continue
+		var tile := HexworldTile.new()
+		tile.position = Vector3i(parts[0].to_int(), parts[1].to_int(), parts[2].to_int())
+		if parts.size() == 4:
+			tile.color = Color.html(parts[3])
+		out.append(tile)
+	return out

@@ -1,6 +1,8 @@
 @tool
+## Single tile of a [Hexworld]. Tiles are stored in the scene by
+## [member Hexworld.tile_data], not as resources.
 class_name HexworldTile
-extends Resource
+extends RefCounted
 
 @warning_ignore("integer_division")
 const TILE_RANGE: int = (1 << 32 - 1) / 2
@@ -131,15 +133,9 @@ static func offset_to_direction_angle(offset: Vector3i) -> float:
 
 ############## static end
 
-@export var position: Vector3i:
-	set(val):
-		position = val
-		emit_changed()
+var position: Vector3i
 
-@export var color: Color = Color.WHITE:
-	set(val):
-		color = val
-		emit_changed()
+var color: Color = Color.WHITE
 
 var key: int:
 	get:
@@ -178,4 +174,4 @@ func distance_to(target_coord: Vector3i) -> int:
 
 
 func _to_string() -> String:
-	return "(%s):<HexworldTile_%s_%s_%s#%s>" % [resource_path, position.x, position.y, position.z, get_instance_id()]
+	return "<HexworldTile_%s_%s_%s#%s>" % [position.x, position.y, position.z, get_instance_id()]

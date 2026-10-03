@@ -1,7 +1,7 @@
 class_name HexBody3D
 extends StaticBody3D
 
-@export var tile: HexworldTile
+var tile: HexworldTile
 
 
 func _init(i_tile: HexworldTile = null) -> void:
