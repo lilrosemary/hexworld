@@ -10,7 +10,7 @@ const CAST_DISTANCE := 10000
 
 static func _prepare_preview_instance() -> MeshInstance3D:
 	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = preload("./tile_meshes/floor_tile.tres")
+	mesh_instance.mesh = HexworldTile.tile_mesh
 	mesh_instance.visible = false
 	mesh_instance.name = "PreviewTile"
 	return mesh_instance
@@ -47,6 +47,9 @@ func _init() -> void:
 	)
 
 func _enter_tree() -> void:
+	_register_setting(HexworldTile.SETTING_RADIUS, HexworldTile.DEFAULT_RADIUS)
+	_register_setting(HexworldTile.SETTING_HEIGHT, HexworldTile.DEFAULT_HEIGHT)
+	ProjectSettings.settings_changed.connect(_on_project_settings_changed)
 	add_custom_type("Hexworld", "Node3D", Hexworld, EditorInterface.get_editor_theme().get_icon("Editor", "GridMap"))
 	var root := EditorInterface.get_edited_scene_root()
 	if root:
@@ -55,6 +58,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
 	_edit(null)
 
 
@@ -91,7 +95,7 @@ func _process(_delta: float) -> void:
 			var body := ray_result["collider"] as HexBody3D
 			if body:
 				_edited_object.coordinate = body.tile.coordinate
-				_edited_object.global_position = body.tile.world_position + Vector3.UP * (HexworldTile.TILE_HEIGHT / 2. - 0.05)
+				_edited_object.global_position = body.tile.world_position + Vector3.UP * (HexworldTile.tile_height / 2. - 0.05)
 
 
 func _get_plugin_icon() -> Texture2D:
@@ -169,7 +173,7 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld)
 	var space := camera.get_world_3d().direct_space_state
 	var origin := camera.project_ray_origin(mouse_pos)
 	var shape := SphereShape3D.new()
-	shape.radius = HexworldTile.TILE_RADIUS
+	shape.radius = HexworldTile.tile_radius
 	var shape_q := PhysicsShapeQueryParameters3D.new()
 	shape_q.collide_with_bodies = true
 	shape_q.shape = shape
@@ -206,6 +210,33 @@ func _find_hovered_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld
 		return hexbody.tile
 	else:
 		return null
+
+
+## Add project setting with given default unless it already exists
+func _register_setting(setting_name: String, default: float) -> void:
+	if not ProjectSettings.has_setting(setting_name):
+		ProjectSettings.set_setting(setting_name, default)
+	ProjectSettings.set_initial_value(setting_name, default)
+	ProjectSettings.add_property_info({
+		"name": setting_name,
+		"type": TYPE_FLOAT,
+		"hint": PROPERTY_HINT_RANGE,
+		"hint_string": "0.01,10,0.001,or_greater",
+	})
+
+
+## Rebuild all hexworlds in edited scene when tile size changes
+func _on_project_settings_changed() -> void:
+	var radius := HexworldTile.tile_radius
+	var height := HexworldTile.tile_height
+	HexworldTile.reload_settings()
+	if is_equal_approx(radius, HexworldTile.tile_radius) and is_equal_approx(height, HexworldTile.tile_height):
+		return
+	_preview_instance.mesh = HexworldTile.tile_mesh
+	var root := EditorInterface.get_edited_scene_root()
+	if root:
+		for hexworld: Hexworld in root.find_children("", "Hexworld"):
+			hexworld.rebuild()
 
 
 ## Remove tile as part of current batch of edits

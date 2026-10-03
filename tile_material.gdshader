@@ -23,6 +23,10 @@ varying vec2 v_vertex;
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
 
+// Outer radius of the tile in world units, set by Hexworld. Textures and
+// lighting are computed relative to the tile size of 0.5.
+instance uniform float tile_radius = 0.5;
+
 void vertex() {
 	vec3 normal = MODEL_NORMAL_MATRIX * NORMAL;
 	v_normal = NORMAL;
@@ -39,8 +43,9 @@ void vertex() {
 	BINORMAL += vec3(0.0, 1.0, 0.0) * abs(normal.z);
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
-	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
-	v_vertex = VERTEX.xz;
+	float size_scale = tile_radius / 0.5;
+	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz / size_scale * uv1_scale + uv1_offset;
+	v_vertex = VERTEX.xz / size_scale;
 }
 
 // Vibe-coded, ngl

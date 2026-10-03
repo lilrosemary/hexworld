@@ -45,12 +45,15 @@ func remove_tile(tile: HexworldTile) -> void:
 	var idx := tiles.find(tile)
 	if idx >= 0:
 		tiles.remove_at(idx)
+		if index.get(tile.key, null) == tile:
+			index.erase(tile.key)
 	force_update()
 
 
 func add_tile(tile: HexworldTile) -> void:
 	if not index.has(tile.key):
 		tiles.append(tile)
+		index[tile.key] = tile
 	force_update()
 
 
@@ -73,12 +76,40 @@ func find_height(coord: Vector3i) -> int:
 		return 1000
 
 
+## Find all existing tiles within given distance from center. If
+## require_all is true and any of the tiles doesn't exist, empty array is
+## returned instead.
+func find_area_tiles(center: Vector3i, max_distance: int, require_all: bool = false) -> Array[HexworldTile]:
+	var out: Array[HexworldTile]
+	for coord in HexworldTile.coordinates_in_range(center, max_distance):
+		var tile := find_tile(coord)
+		if tile:
+			out.append(tile)
+		elif require_all:
+			return []
+	return out
+
+
+## Throw away generated meshes and colliders and create them again. Needs to
+## be called after tile size changes.
+func rebuild() -> void:
+	_clear_colliders()
+	if _floor_multi:
+		_floor_multi.mesh = HexworldTile.tile_mesh
+	_update_floor_instance_params()
+	force_update()
+
+
 func _enter_tree() -> void:
 	_create_floor()
 	_update_floor()
 
 
 func _exit_tree() -> void:
+	_clear_colliders()
+
+
+func _clear_colliders() -> void:
 	for key in _cached_colliders:
 		var body := _cached_colliders[key] as HexBody3D
 		if is_instance_valid(body):
@@ -92,13 +123,21 @@ func _create_floor() -> void:
 		floor_multi_instance.name = &"MultiMeshInstance"
 		add_child(floor_multi_instance)
 		_floor_multi = MultiMesh.new()
-		_floor_multi.mesh = preload("./tile_meshes/floor_tile.tres")
+		_floor_multi.mesh = HexworldTile.tile_mesh
 		_floor_multi.transform_format = MultiMesh.TRANSFORM_3D
 		_floor_multi.use_colors = true
 		floor_multi_instance.multimesh = _floor_multi
 		floor_multi_instance.layers = 0b100
 		floor_multi_instance.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		floor_multi_instance.set_layer_mask_value(5, true)
+	_update_floor_instance_params()
+
+
+## Pass current tile size to the tile shader.
+func _update_floor_instance_params() -> void:
+	var floor_multi_instance := get_node_or_null("MultiMeshInstance") as MultiMeshInstance3D
+	if floor_multi_instance:
+		floor_multi_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
 
 
 func _update_floor() -> void:
@@ -130,10 +169,10 @@ func _update_floor() -> void:
 			var height_mul := tile.coordinate.y - lowest_y
 			var scale_y := maxf(1, height_mul)
 			transf = transf.scaled_local(Vector3(1, scale_y, 1))
-			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.TILE_HEIGHT / 2., 0))
+			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.tile_height / 2., 0))
 		_floor_multi.set_instance_transform(idx, transf)
 
-	var shape := preload("./tile_meshes/floor_tile_shape.tres")
+	var shape := HexworldTile.tile_shape
 
 	var new_keys: Dictionary[int, bool] = {}
 	for tile in valid_tiles:
