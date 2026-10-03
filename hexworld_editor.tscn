@@ -13,3 +13,19 @@ script = ExtResource("1_f54xh")
 [node name="CheckButton" type="CheckButton" parent="." unique_id=1104562110]
 layout_mode = 2
 text = "Editable"
+
+[node name="BrushSizeRow" type="HBoxContainer" parent="." unique_id=1847201936]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="BrushSizeRow" unique_id=412958307]
+layout_mode = 2
+text = "Brush size"
+
+[node name="BrushSize" type="SpinBox" parent="BrushSizeRow" unique_id=976340218]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Radius of the area affected when adding or removing tiles. 1 = single tile."
+min_value = 1.0
+max_value = 20.0
+value = 1.0
+allow_greater = true

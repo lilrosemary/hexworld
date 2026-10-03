@@ -7,23 +7,58 @@ const HexworldEditorScene = preload("./hexworld_editor.tscn")
 
 const CAST_DISTANCE := 10000
 
+## Color of the overlay marking tiles affected by remove/height changes
+const HIGHLIGHT_COLOR := Color(1., 0.25, 0.2, 0.4)
 
-static func _prepare_preview_instance() -> MeshInstance3D:
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = HexworldTile.tile_mesh
-	mesh_instance.visible = false
-	mesh_instance.name = "PreviewTile"
-	return mesh_instance
+## Scale of the highlight overlay relative to the tile, so it encloses it
+const HIGHLIGHT_SCALE := Vector3(1.04, 1.2, 1.04)
+
+
+static func _prepare_preview_instance() -> MultiMeshInstance3D:
+	var multi := MultiMesh.new()
+	multi.mesh = HexworldTile.tile_mesh
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multi
+	instance.visible = false
+	instance.name = "PreviewTile"
+	instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
+	return instance
+
+
+static func _prepare_highlight_instance() -> MultiMeshInstance3D:
+	var multi := MultiMesh.new()
+	multi.mesh = HexworldTile.tile_mesh
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = HIGHLIGHT_COLOR
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multi
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.visible = false
+	instance.name = "HighlightTiles"
+	return instance
 
 ########### Static end
 
 var _hovered_tile: HexworldTile
 
-var _current_preview_tile: HexworldTile
+## Tiles that would be added by left click with current brush
+var _current_preview_tiles: Array[HexworldTile]
 
 var _editor: HexworldEditor
 
-var _preview_instance: MeshInstance3D = _prepare_preview_instance()
+var _preview_instance: MultiMeshInstance3D = _prepare_preview_instance()
+
+## Overlay marking existing tiles within the brush around hovered tile
+var _highlight_instance: MultiMeshInstance3D
+
+## Radius of the area affected when adding/removing tiles, 1 = single tile.
+## Kept here so it survives the editor panel being recreated.
+var _brush_size := 1
 
 var _edited_object: HexworldNode
 
@@ -60,6 +95,8 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
 	_edit(null)
+	if is_instance_valid(_highlight_instance):
+		_highlight_instance.queue_free()
 
 
 func _handles(object: Object) -> bool:
@@ -68,6 +105,8 @@ func _handles(object: Object) -> bool:
 
 func _edit(object: Object) -> void:
 	var hexworld := object as Hexworld
+	if is_instance_valid(_highlight_instance):
+		_highlight_instance.visible = false
 	if _editor:
 		remove_control_from_bottom_panel(_editor)
 		_editor.queue_free()
@@ -78,8 +117,15 @@ func _edit(object: Object) -> void:
 				_preview_instance.queue_free()
 			_preview_instance = _prepare_preview_instance()
 			hexworld.add_child(_preview_instance)
+		if not is_instance_valid(_highlight_instance) or _highlight_instance.get_parent() != hexworld:
+			if is_instance_valid(_highlight_instance):
+				_highlight_instance.queue_free()
+			_highlight_instance = _prepare_highlight_instance()
+			hexworld.add_child(_highlight_instance)
 		var editor := HexworldEditorScene.instantiate() as HexworldEditor
 		editor.hexworld = hexworld
+		editor.brush_size = _brush_size
+		editor.brush_size_changed.connect(func (size: int) -> void: _brush_size = size)
 		_editor = editor
 		add_control_to_bottom_panel(editor, "Hexworld")
 
@@ -113,9 +159,9 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	if mouse:
 		_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
 		if not _hovered_tile:
-			_current_preview_tile = _find_empty_tile(camera, mouse.position, hexworld)
+			_current_preview_tiles = _get_brush_new_tiles(hexworld, _find_empty_tile(camera, mouse.position, hexworld))
 		else:
-			_current_preview_tile = null
+			_current_preview_tiles = []
 
 		var button := mouse as InputEventMouseButton
 		var right_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
@@ -123,22 +169,26 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 
 		if _hovered_tile:
 			if right_pressed:
-				_remove_tile(hexworld, _hovered_tile)
+				for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+					_remove_tile(hexworld, tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
 				_right_click_consumed = true
 			elif button and Input.is_key_label_pressed(KEY_SHIFT): # button.shift_pressed is always false on unpress event
 				if button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP and button.pressed:
-					_hovered_tile.position.y += 1
+					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+						tile.position.y += 1
 					hexworld.force_update()
 				elif button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN and button.pressed:
-					_hovered_tile.position.y -= 1
+					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+						tile.position.y -= 1
 					hexworld.force_update()
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-		elif _current_preview_tile:
+		elif not _current_preview_tiles.is_empty():
 			if left_pressed:
-				_add_tile(hexworld, _current_preview_tile)
+				for tile in _current_preview_tiles:
+					_add_tile(hexworld, tile)
 				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-				_current_preview_tile = null
+				_current_preview_tiles = []
 
 		if right_pressed:
 			# always stop event when right pressed to disable camera rotation
@@ -154,17 +204,49 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 		if button and not button.pressed:
 			_commit_action(hexworld)
 
-		_preview_tile(_current_preview_tile)
+		_preview_tiles(_current_preview_tiles)
+		# computed after the edits so it reflects removed/moved tiles
+		var highlighted: Array[HexworldTile]
+		if _hovered_tile:
+			highlighted = _get_brush_existing_tiles(hexworld, _hovered_tile)
+		_highlight_tiles(highlighted)
 
 	return after
 
 
-func _preview_tile(tile: HexworldTile) -> void:
-	if tile:
-		_preview_instance.visible = true
-		_preview_instance.transform = tile.get_transform()
-	else:
-		_preview_instance.visible = false
+func _preview_tiles(tiles: Array[HexworldTile]) -> void:
+	var multi := _preview_instance.multimesh
+	multi.instance_count = tiles.size()
+	for idx in range(tiles.size()):
+		multi.set_instance_transform(idx, tiles[idx].get_transform())
+	_preview_instance.visible = not tiles.is_empty()
+
+
+func _highlight_tiles(tiles: Array[HexworldTile]) -> void:
+	var multi := _highlight_instance.multimesh
+	multi.instance_count = tiles.size()
+	for idx in range(tiles.size()):
+		multi.set_instance_transform(idx, tiles[idx].get_transform().scaled_local(HIGHLIGHT_SCALE))
+	_highlight_instance.visible = not tiles.is_empty()
+
+
+## New tiles at the same height as center tile for every empty coordinate
+## within the brush around it (center included if empty).
+func _get_brush_new_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[HexworldTile]:
+	var out: Array[HexworldTile]
+	if not center:
+		return out
+	for coord in HexworldTile.coordinates_in_range(center.coordinate, _brush_size - 1):
+		if not hexworld.find_tile(coord):
+			var tile := HexworldTile.new()
+			tile.position = coord
+			out.append(tile)
+	return out
+
+
+## Existing tiles within the brush around center tile (center included).
+func _get_brush_existing_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[HexworldTile]:
+	return hexworld.find_area_tiles(center.coordinate, _brush_size - 1)
 
 
 func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld) -> HexworldTile:
@@ -225,7 +307,10 @@ func _on_project_settings_changed() -> void:
 	HexworldTile.reload_settings()
 	if is_equal_approx(radius, HexworldTile.tile_radius) and is_equal_approx(height, HexworldTile.tile_height):
 		return
-	_preview_instance.mesh = HexworldTile.tile_mesh
+	_preview_instance.multimesh.mesh = HexworldTile.tile_mesh
+	if is_instance_valid(_highlight_instance):
+		_highlight_instance.multimesh.mesh = HexworldTile.tile_mesh
+	_preview_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
 	var root := EditorInterface.get_edited_scene_root()
 	if root:
 		for hexworld: Hexworld in root.find_children("", "Hexworld"):
