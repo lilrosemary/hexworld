@@ -1,6 +1,8 @@
-[gd_scene load_steps=2 format=3 uid="uid://hsc88td6puie"]
+[gd_scene load_steps=3 format=3 uid="uid://hsc88td6puie"]
 
 [ext_resource type="Script" uid="uid://dcbnimndhtvq4" path="res://addons/hexworld/hexworld_editor.gd" id="1_f54xh"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_tools"]
 
 [node name="HexworldEditor" type="VBoxContainer" unique_id=1630535107]
 anchors_preset = 15
@@ -14,6 +16,42 @@ script = ExtResource("1_f54xh")
 layout_mode = 2
 text = "Editable"
 
+[node name="ToolsRow" type="HBoxContainer" parent="." unique_id=530918274]
+layout_mode = 2
+
+[node name="AddTool" type="Button" parent="ToolsRow" unique_id=1290384756]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click adds tiles to empty space next to existing tiles."
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Add"
+
+[node name="RemoveTool" type="Button" parent="ToolsRow" unique_id=738402915]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click removes highlighted tiles."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Remove"
+
+[node name="SetHeightTool" type="Button" parent="ToolsRow" unique_id=1938475620]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click sets highlighted tiles to the target height. Ctrl + left click picks the height of the hovered tile."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Set height"
+
+[node name="ShiftHeightTool" type="Button" parent="ToolsRow" unique_id=1102938475]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click raises/lowers highlighted tiles by the delta. Each tile is moved at most once per click or drag."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Raise / lower"
+
 [node name="BrushSizeRow" type="HBoxContainer" parent="." unique_id=1847201936]
 layout_mode = 2
 
@@ -24,8 +62,44 @@ text = "Brush size"
 [node name="BrushSize" type="SpinBox" parent="BrushSizeRow" unique_id=976340218]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Radius of the area affected when adding or removing tiles. 1 = single tile."
+tooltip_text = "Radius of the area affected by the tools. 1 = single tile."
 min_value = 1.0
 max_value = 20.0
 value = 1.0
 allow_greater = true
+
+[node name="HeightRow" type="HBoxContainer" parent="." unique_id=208374615]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Label" type="Label" parent="HeightRow" unique_id=1572039486]
+layout_mode = 2
+text = "Height"
+
+[node name="Height" type="SpinBox" parent="HeightRow" unique_id=664018273]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Y coordinate the tiles are set to. Ctrl + left click a tile to pick its height."
+min_value = -100.0
+value = 0.0
+allow_greater = true
+allow_lesser = true
+
+[node name="DeltaRow" type="HBoxContainer" parent="." unique_id=1749302816]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Label" type="Label" parent="DeltaRow" unique_id=387162054]
+layout_mode = 2
+text = "Delta"
+
+[node name="Delta" type="SpinBox" parent="DeltaRow" unique_id=902716384]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "How much the y coordinate of the tiles changes per click. Negative values lower the tiles."
+min_value = -100.0
+value = 1.0
+allow_greater = true
+allow_lesser = true

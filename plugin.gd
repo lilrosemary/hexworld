@@ -56,13 +56,24 @@ var _preview_instance: MultiMeshInstance3D = _prepare_preview_instance()
 ## Overlay marking existing tiles within the brush around hovered tile
 var _highlight_instance: MultiMeshInstance3D
 
-## Radius of the area affected when adding/removing tiles, 1 = single tile.
-## Kept here so it survives the editor panel being recreated.
+## Editor panel settings kept here so they survive the panel being recreated
+var _tool := HexworldEditor.Tool.ADD
+
 var _brush_size := 1
+
+var _target_height := 0
+
+var _height_delta := 1
+
+## Keys of tiles already moved by SHIFT_HEIGHT during current click/drag, so
+## each one moves only once
+var _stroke_shifted_keys: Dictionary[int, bool]
 
 var _edited_object: HexworldNode
 
-var _right_click_consumed: bool
+## Whether current left click is applying a tool, in which case the rest of
+## the drag is consumed too
+var _left_click_consumed: bool
 
 ## Whether edit action are being recording into existing "batch"
 var _action_started := false
@@ -108,6 +119,10 @@ func _edit(object: Object) -> void:
 	if is_instance_valid(_highlight_instance):
 		_highlight_instance.visible = false
 	if _editor:
+		_tool = _editor.current_tool
+		_brush_size = _editor.brush_size
+		_target_height = _editor.target_height
+		_height_delta = _editor.height_delta
 		remove_control_from_bottom_panel(_editor)
 		_editor.queue_free()
 		_editor = null
@@ -124,8 +139,10 @@ func _edit(object: Object) -> void:
 			hexworld.add_child(_highlight_instance)
 		var editor := HexworldEditorScene.instantiate() as HexworldEditor
 		editor.hexworld = hexworld
+		editor.current_tool = _tool
 		editor.brush_size = _brush_size
-		editor.brush_size_changed.connect(func (size: int) -> void: _brush_size = size)
+		editor.target_height = _target_height
+		editor.height_delta = _height_delta
 		_editor = editor
 		add_control_to_bottom_panel(editor, "Hexworld")
 
@@ -148,70 +165,78 @@ func _get_plugin_icon() -> Texture2D:
 
 
 func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
-	var hexworld: Hexworld
-	if _editor:
-		hexworld = _editor.hexworld
-	else:
-		return 0
-
+	if not _editor:
+		return AfterGUIInput.AFTER_GUI_INPUT_PASS
 	var mouse := event as InputEventMouse
-	var after: AfterGUIInput = AfterGUIInput.AFTER_GUI_INPUT_PASS
-	if mouse:
-		_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
-		if not _hovered_tile:
-			_current_preview_tiles = _get_brush_new_tiles(hexworld, _find_empty_tile(camera, mouse.position, hexworld))
-		else:
-			_current_preview_tiles = []
+	if not mouse:
+		return AfterGUIInput.AFTER_GUI_INPUT_PASS
 
-		var button := mouse as InputEventMouseButton
-		var right_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
-		var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
+	var hexworld := _editor.hexworld
+	var current_tool := _editor.current_tool
+	var after := AfterGUIInput.AFTER_GUI_INPUT_PASS
 
-		if _hovered_tile:
-			if right_pressed:
-				for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
-					_remove_tile(hexworld, tile)
-				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-				_right_click_consumed = true
-			elif button and Input.is_key_label_pressed(KEY_SHIFT): # button.shift_pressed is always false on unpress event
-				if button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_UP and button.pressed:
-					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
-						tile.position.y += 1
-					hexworld.force_update()
-				elif button.button_index == MouseButton.MOUSE_BUTTON_WHEEL_DOWN and button.pressed:
-					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
-						tile.position.y -= 1
-					hexworld.force_update()
-				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-		elif not _current_preview_tiles.is_empty():
-			if left_pressed:
-				for tile in _current_preview_tiles:
-					_add_tile(hexworld, tile)
-				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-				_current_preview_tiles = []
+	_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
+	_current_preview_tiles = []
+	if current_tool == HexworldEditor.Tool.ADD and not _hovered_tile:
+		_current_preview_tiles = _get_brush_new_tiles(hexworld, _find_empty_tile(camera, mouse.position, hexworld))
 
-		if right_pressed:
-			# always stop event when right pressed to disable camera rotation
-			after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+	var button := mouse as InputEventMouseButton
+	var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
 
-		if _right_click_consumed:
-			var is_right_held := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_RIGHT > 0
-			if is_right_held:
-				after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-			else:
-				_right_click_consumed = false
+	# whether the drag gets consumed is decided on press, so clicks outside of
+	# the hexworld still work for selection
+	if button and button.button_index == MouseButton.MOUSE_BUTTON_LEFT and button.pressed:
+		_stroke_shifted_keys.clear()
+		_left_click_consumed = _apply_tool(hexworld)
+	elif _left_click_consumed and left_pressed:
+		_apply_tool(hexworld)
 
-		if button and not button.pressed:
-			_commit_action(hexworld)
+	if _left_click_consumed:
+		after = AfterGUIInput.AFTER_GUI_INPUT_STOP
+		if not left_pressed:
+			_left_click_consumed = false
 
-		_preview_tiles(_current_preview_tiles)
-		# computed after the edits so it reflects removed/moved tiles
-		var highlighted: Array[HexworldTile]
-		if _hovered_tile:
-			highlighted = _get_brush_existing_tiles(hexworld, _hovered_tile)
-		_highlight_tiles(highlighted)
+	if button and not button.pressed:
+		_commit_action(hexworld)
+
+	_preview_tiles(_current_preview_tiles)
+	# computed after the edits so it reflects removed/moved tiles
+	var highlighted: Array[HexworldTile]
+	if _hovered_tile and current_tool != HexworldEditor.Tool.ADD:
+		highlighted = _get_brush_existing_tiles(hexworld, _hovered_tile)
+	_highlight_tiles(highlighted)
 
 	return after
+
+
+## Apply current tool at the cursor position. Returns false when there is
+## nothing under the cursor the tool could work with.
+func _apply_tool(hexworld: Hexworld) -> bool:
+	match _editor.current_tool:
+		HexworldEditor.Tool.ADD:
+			for tile in _current_preview_tiles:
+				_add_tile(hexworld, tile)
+			_current_preview_tiles = []
+		HexworldEditor.Tool.REMOVE:
+			if _hovered_tile:
+				for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+					_remove_tile(hexworld, tile)
+		HexworldEditor.Tool.SET_HEIGHT:
+			if _hovered_tile:
+				if Input.is_key_label_pressed(KEY_CTRL):
+					_editor.target_height = _hovered_tile.height
+				else:
+					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+						_set_tile_height(hexworld, tile, _editor.target_height)
+		HexworldEditor.Tool.SHIFT_HEIGHT:
+			if _hovered_tile:
+				for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+					if not _stroke_shifted_keys.has(tile.key):
+						_stroke_shifted_keys[tile.key] = true
+						_set_tile_height(hexworld, tile, tile.height + _editor.height_delta)
+	# hovering existing tile counts too, so clicks that miss empty space in
+	# ADD don't fall through and deselect the hexworld
+	return _hovered_tile != null or not _current_preview_tiles.is_empty()
 
 
 func _preview_tiles(tiles: Array[HexworldTile]) -> void:
@@ -236,7 +261,7 @@ func _get_brush_new_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[Hex
 	var out: Array[HexworldTile]
 	if not center:
 		return out
-	for coord in HexworldTile.coordinates_in_range(center.coordinate, _brush_size - 1):
+	for coord in HexworldTile.coordinates_in_range(center.coordinate, _editor.brush_size - 1):
 		if not hexworld.find_tile(coord):
 			var tile := HexworldTile.new()
 			tile.position = coord
@@ -246,7 +271,7 @@ func _get_brush_new_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[Hex
 
 ## Existing tiles within the brush around center tile (center included).
 func _get_brush_existing_tiles(hexworld: Hexworld, center: HexworldTile) -> Array[HexworldTile]:
-	return hexworld.find_area_tiles(center.coordinate, _brush_size - 1)
+	return hexworld.find_area_tiles(center.coordinate, _editor.brush_size - 1)
 
 
 func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld) -> HexworldTile:
@@ -319,31 +344,54 @@ func _on_project_settings_changed() -> void:
 
 ## Remove tile as part of current batch of edits
 func _remove_tile(hexworld: Hexworld, tile: HexworldTile) -> void:
-	if not _action_started:
-		_action_started = true
-		_action_start_tiles = hexworld.tiles.duplicate()
+	_begin_action(hexworld)
 	hexworld.remove_tile(tile)
 
 
 ## Add tile as part of current batch of edits
 func _add_tile(hexworld: Hexworld, tile: HexworldTile) -> void:
-	if not _action_started:
-		_action_started = true
-		_action_start_tiles = hexworld.tiles.duplicate()
+	_begin_action(hexworld)
 	hexworld.add_tile(tile)
+
+
+## Change tile's y coordinate as part of current batch of edits. The tile is
+## replaced by a new one instead of modified, so the tiles stored in undo
+## history stay unchanged.
+func _set_tile_height(hexworld: Hexworld, tile: HexworldTile, y: int) -> void:
+	if tile.height == y:
+		return
+	var new_tile := HexworldTile.new()
+	new_tile.position = Vector3i(tile.position.x, y, tile.position.z)
+	new_tile.color = tile.color
+	_remove_tile(hexworld, tile)
+	_add_tile(hexworld, new_tile)
+
+
+## Start a batch of edit actions unless already started
+func _begin_action(hexworld: Hexworld) -> void:
+	if _action_started:
+		return
+	_action_started = true
+	# the current array may be referenced by undo history, so keep it untouched
+	# and edit a copy instead
+	_action_start_tiles = hexworld.tiles
+	hexworld.tiles = hexworld.tiles.duplicate()
 
 
 ## Ends current batch of edit actions storing them in undo history as single
 ## step.
 func _commit_action(hexworld: Hexworld) -> void:
-	if _action_start_tiles == hexworld.tiles:
+	if not _action_started:
+		return
+	var start_tiles := _action_start_tiles
+	_action_start_tiles = []
+	_action_started = false
+	if start_tiles == hexworld.tiles:
 		return
 	var history := get_undo_redo()
 	history.create_action("Edit hexworld")
 	history.add_do_property(hexworld, "tiles", hexworld.tiles)
-	history.add_undo_property(hexworld, "tiles", _action_start_tiles)
+	history.add_undo_property(hexworld, "tiles", start_tiles)
 	history.add_do_method(hexworld, "force_update")
 	history.add_undo_method(hexworld, "force_update")
 	history.commit_action()
-	_action_start_tiles = []
-	_action_started = false
