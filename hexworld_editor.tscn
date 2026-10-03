@@ -19,12 +19,20 @@ text = "Editable"
 [node name="ToolsRow" type="HBoxContainer" parent="." unique_id=530918274]
 layout_mode = 2
 
+[node name="NoneTool" type="Button" parent="ToolsRow" unique_id=1460283917]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "No tool, clicks in the viewport work as usual."
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_tools")
+text = "None"
+
 [node name="AddTool" type="Button" parent="ToolsRow" unique_id=1290384756]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Left click adds tiles to empty space next to existing tiles."
 toggle_mode = true
-button_pressed = true
 button_group = SubResource("ButtonGroup_tools")
 text = "Add"
 

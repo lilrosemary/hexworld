@@ -4,6 +4,10 @@
 ## one image per [enum Slot] named by [constant SLOT_FILES] (e.g.
 ## `grass/albedo.png`). Normal maps are optional and default to flat normals.
 ## [br][br]
+## `albedo` is repeated over the tile top, `side_albedo` over its sides and
+## `top_albedo` is drawn once at the top edge of the sides, over
+## `side_albedo` (which shows through its transparent parts).
+## [br][br]
 ## Hexworld combines textures of all its materials into one [Texture2DArray]
 ## per slot (see [method create_texture_arrays]), so tiles of any material
 ## are drawn by a single multimesh and the shader can blend them.
@@ -19,8 +23,7 @@ const DEFAULT_DIRECTORY := "res://resources/hexworld_textures"
 const SLOT_FILES: Dictionary[Slot, String] = {
 	Slot.ALBEDO: "albedo",
 	Slot.SIDE_ALBEDO: "side_albedo",
-	Slot.MASK: "mask",
-	Slot.BORDER: "border",
+	Slot.TOP_ALBEDO: "top_albedo",
 	Slot.NORMAL: "normal",
 	Slot.SIDE_NORMAL: "side_normal",
 }
@@ -29,8 +32,7 @@ const SLOT_FILES: Dictionary[Slot, String] = {
 const SLOT_UNIFORMS: Dictionary[Slot, StringName] = {
 	Slot.ALBEDO: &"texture_albedo",
 	Slot.SIDE_ALBEDO: &"texture_side_albedo",
-	Slot.MASK: &"texture_mask",
-	Slot.BORDER: &"texture_border",
+	Slot.TOP_ALBEDO: &"texture_top_albedo",
 	Slot.NORMAL: &"texture_normal",
 	Slot.SIDE_NORMAL: &"texture_side_normal",
 }
@@ -112,15 +114,12 @@ static func get_placeholder() -> HexworldMaterial:
 		_placeholder = HexworldMaterial.new(&"")
 		var magenta := Image.create_empty(PLACEHOLDER_SIZE.x, PLACEHOLDER_SIZE.y, false, Image.FORMAT_RGBA8)
 		magenta.fill(Color.MAGENTA)
-		var mask := Image.create_empty(PLACEHOLDER_SIZE.x, PLACEHOLDER_SIZE.y, false, Image.FORMAT_RGBA8)
-		mask.fill(Color.BLACK)
-		var border := Image.create_empty(PLACEHOLDER_SIZE.x, PLACEHOLDER_SIZE.y, false, Image.FORMAT_RGBA8)
-		border.fill(Color.TRANSPARENT)
+		var transparent := Image.create_empty(PLACEHOLDER_SIZE.x, PLACEHOLDER_SIZE.y, false, Image.FORMAT_RGBA8)
+		transparent.fill(Color.TRANSPARENT)
 		_placeholder._images = {
 			Slot.ALBEDO: magenta,
 			Slot.SIDE_ALBEDO: magenta,
-			Slot.MASK: mask,
-			Slot.BORDER: border,
+			Slot.TOP_ALBEDO: transparent,
 		}
 	return _placeholder
 
@@ -237,13 +236,14 @@ func _to_string() -> String:
 	return "<HexworldMaterial_%s#%s>" % [name, get_instance_id()]
 
 
-## Texture types a material consists of. Values are used as indices, don't
-## reorder.
+## Texture types a material consists of.
 enum Slot {
+	## Top of the tile, repeated
 	ALBEDO,
+	## Sides of the tile, repeated
 	SIDE_ALBEDO,
-	MASK,
-	BORDER,
+	## Top edge of the sides, drawn once over SIDE_ALBEDO
+	TOP_ALBEDO,
 	NORMAL,
 	SIDE_NORMAL,
 }

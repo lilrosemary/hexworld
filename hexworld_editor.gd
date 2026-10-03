@@ -7,8 +7,9 @@ signal reload_materials_requested
 
 @export var hexworld: Hexworld
 
-## Tool applied by left click in the 3D viewport
-var current_tool := Tool.ADD:
+## Tool applied by left click in the 3D viewport. While any tool but NONE is
+## selected, left clicks in the viewport never reach the editor selection.
+var current_tool := Tool.NONE:
 	set(v):
 		current_tool = v
 		_update_ui()
@@ -37,6 +38,8 @@ var current_material: StringName:
 	set(v):
 		current_material = v
 		_update_ui()
+
+@onready var _none_button := %NoneTool as Button
 
 @onready var _add_button := %AddTool as Button
 
@@ -88,6 +91,7 @@ func refresh_materials() -> void:
 
 
 func _ready() -> void:
+	_none_button.pressed.connect(func () -> void: current_tool = Tool.NONE)
 	_add_button.pressed.connect(func () -> void: current_tool = Tool.ADD)
 	_remove_button.pressed.connect(func () -> void: current_tool = Tool.REMOVE)
 	_set_height_button.pressed.connect(func () -> void: current_tool = Tool.SET_HEIGHT)
@@ -104,6 +108,7 @@ func _ready() -> void:
 func _update_ui() -> void:
 	if not is_node_ready():
 		return
+	_none_button.set_pressed_no_signal(current_tool == Tool.NONE)
 	_add_button.set_pressed_no_signal(current_tool == Tool.ADD)
 	_remove_button.set_pressed_no_signal(current_tool == Tool.REMOVE)
 	_set_height_button.set_pressed_no_signal(current_tool == Tool.SET_HEIGHT)
@@ -123,6 +128,8 @@ func _update_ui() -> void:
 
 
 enum Tool {
+	## No tool, viewport clicks work as usual (e.g. selecting nodes)
+	NONE,
 	## Add tiles to empty space next to existing tiles
 	ADD,
 	## Remove hovered tiles

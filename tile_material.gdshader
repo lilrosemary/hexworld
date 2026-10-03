@@ -9,9 +9,8 @@ uniform vec4 albedo : source_color = vec4(1., 1., 1., 1.);
 // HexworldMaterial.create_texture_arrays.
 uniform sampler2DArray texture_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2DArray texture_side_albedo : source_color, filter_nearest_mipmap, repeat_enable;
-
-uniform sampler2DArray texture_mask : source_color, filter_nearest_mipmap, repeat_disable;
-uniform sampler2DArray texture_border : source_color, filter_nearest_mipmap, repeat_disable;
+// Top edge of the side, drawn once (vertically) over the side albedo.
+uniform sampler2DArray texture_top_albedo : source_color, filter_nearest_mipmap, repeat_enable;
 
 uniform sampler2DArray texture_normal : hint_normal, filter_nearest_mipmap, repeat_enable;
 uniform sampler2DArray texture_side_normal : hint_normal, filter_nearest_mipmap, repeat_enable;
@@ -69,28 +68,27 @@ void fragment() {
 	// UV.x goes once around the tile, so the side texture is scaled by the
 	// tile perimeter to keep its density in world units
 	vec2 side_uv = UV * vec2(size_scale, scale_y) * vec2(3.06, 0.55);
-	vec2 top_uv = mix(side_uv, world_uv.xz, v_normal.y);
+	vec2 top_uv = world_uv.xz;
 
 	float layer = float(material_layer);
 	vec4 albedo_tex = texture(texture_albedo, vec3(top_uv, layer));
 	vec4 albedo_side_tex = texture(texture_side_albedo, vec3(side_uv, layer));
+	vec4 albedo_top_edge_tex = texture(texture_top_albedo, vec3(side_uv, layer));
 	vec3 top_normal = texture(texture_normal, vec3(top_uv, layer)).rgb;
 	vec3 side_normal = texture(texture_side_normal, vec3(side_uv, layer)).rgb;
-	// todo: mask texture can be encoded into side tex alpha.
-	vec4 mask_tex = texture(texture_mask, vec3(side_uv, layer));
-	vec4 border_tex = texture(texture_border, vec3(side_uv, layer));
 
-	vec3 side_albedo = mix(albedo_side_tex.rgb, border_tex.rgb, round(border_tex.a));
+	// side_uv.y starts at 0 on the top edge, the texture repeats only around
+	// the tile, so cut it off below its first vertical repetition
+	float top_edge = albedo_top_edge_tex.a * step(side_uv.y, 1.);
+	vec3 side_albedo = mix(albedo_side_tex.rgb, albedo_top_edge_tex.rgb, top_edge);
 
-	float mixer = max(mask_tex.r, v_normal.y);
-
-
-	NORMAL_MAP = mix(top_normal, side_normal, mixer);
+	NORMAL_MAP = mix(side_normal, top_normal, v_normal.y);
 	NORMAL_MAP_DEPTH = normal_scale;
-	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, mixer) * COLOR.rgb;
+	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, v_normal.y) * COLOR.rgb;
 
 	const vec3 LIGHT_MUL = vec3(1, 1, 1);
-	const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
+	const vec3 BORDER_MUL = vec3(0.5, 0.5, 0.5);
+	// const vec3 BORDER_MUL = vec3(0.45, 0.4, 0.4);
 	const float LIGHT_RADIUS = 0.487;
 	// per tile border and darkening of the top face would turn into noise on
 	// small tiles, so it fades out between half and full default tile size

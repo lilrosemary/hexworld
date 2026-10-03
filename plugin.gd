@@ -58,7 +58,7 @@ var _preview_instance: MultiMeshInstance3D = _prepare_preview_instance()
 var _highlight_instance: MultiMeshInstance3D
 
 ## Editor panel settings kept here so they survive the panel being recreated
-var _tool := HexworldEditor.Tool.ADD
+var _tool := HexworldEditor.Tool.NONE
 
 var _brush_size := 1
 
@@ -76,10 +76,6 @@ var _known_materials: Array[StringName]
 var _stroke_shifted_keys: Dictionary[int, bool]
 
 var _edited_object: HexworldNode
-
-## Whether current left click is applying a tool, in which case the rest of
-## the drag is consumed too
-var _left_click_consumed: bool
 
 ## Whether edit action are being recording into existing "batch"
 var _action_started := false
@@ -191,6 +187,10 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 
 	var hexworld := _editor.hexworld
 	var current_tool := _editor.current_tool
+	if current_tool == HexworldEditor.Tool.NONE:
+		_preview_tiles([])
+		_highlight_tiles([])
+		return AfterGUIInput.AFTER_GUI_INPUT_PASS
 	var after := AfterGUIInput.AFTER_GUI_INPUT_PASS
 
 	_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
@@ -201,18 +201,17 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	var button := mouse as InputEventMouseButton
 	var left_pressed := mouse.button_mask & MouseButtonMask.MOUSE_BUTTON_MASK_LEFT > 0
 
-	# whether the drag gets consumed is decided on press, so clicks outside of
-	# the hexworld still work for selection
-	if button and button.button_index == MouseButton.MOUSE_BUTTON_LEFT and button.pressed:
+	var is_left_button := button and button.button_index == MouseButton.MOUSE_BUTTON_LEFT
+	if is_left_button and button.pressed:
 		_stroke_shifted_keys.clear()
-		_left_click_consumed = _apply_tool(hexworld)
-	elif _left_click_consumed and left_pressed:
+		_apply_tool(hexworld)
+	elif left_pressed:
 		_apply_tool(hexworld)
 
-	if _left_click_consumed:
+	# with a tool selected, left clicks and drags never reach the editor so the
+	# hexworld doesn't get deselected (or box selection started)
+	if is_left_button or left_pressed:
 		after = AfterGUIInput.AFTER_GUI_INPUT_STOP
-		if not left_pressed:
-			_left_click_consumed = false
 
 	if button and not button.pressed:
 		_commit_action(hexworld)
@@ -227,9 +226,8 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	return after
 
 
-## Apply current tool at the cursor position. Returns false when there is
-## nothing under the cursor the tool could work with.
-func _apply_tool(hexworld: Hexworld) -> bool:
+## Apply current tool at the cursor position
+func _apply_tool(hexworld: Hexworld) -> void:
 	match _editor.current_tool:
 		HexworldEditor.Tool.ADD:
 			for tile in _current_preview_tiles:
@@ -260,9 +258,6 @@ func _apply_tool(hexworld: Hexworld) -> bool:
 					var material := hexworld.normalize_material(_editor.get_effective_material())
 					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
 						_set_tile_material(hexworld, tile, material)
-	# hovering existing tile counts too, so clicks that miss empty space in
-	# ADD don't fall through and deselect the hexworld
-	return _hovered_tile != null or not _current_preview_tiles.is_empty()
 
 
 func _preview_tiles(tiles: Array[HexworldTile]) -> void:
