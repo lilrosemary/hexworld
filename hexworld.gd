@@ -2,6 +2,10 @@
 class_name Hexworld
 extends Node3D
 
+## Y scale of the tile mesh for tiles whose sides are all hidden by
+## neighbours. Not zero, so the transform stays invertible for the shader.
+const FLAT_TILE_SCALE := 0.001
+
 
 static func vec3_to_direction(vec3: Vector3) -> int:
 	return vec2_to_direction(Utils.Vector.xz(vec3))
@@ -178,7 +182,12 @@ func _update_floor() -> void:
 			get_tile_in_direction(tile, 5),
 		].filter(func (v: HexworldTile) -> bool: return v != null).map(func (v: HexworldTile) -> int: return v.coordinate.y)
 		var transf := tile.get_transform()
-		if heights.size() > 0:
+		if heights.size() == HexworldTile.DIRECTIONS.size() and heights.min() >= tile.coordinate.y:
+			# all sides are hidden by neighbours, flatten the tile into its top
+			# cap so the sides don't get rendered
+			transf = transf.scaled_local(Vector3(1, FLAT_TILE_SCALE, 1))
+			transf = transf.translated(Vector3(0, (1. - FLAT_TILE_SCALE) * HexworldTile.tile_height / 2., 0))
+		elif heights.size() > 0:
 			var lowest_y := heights.min() as int
 			var height_mul := tile.coordinate.y - lowest_y
 			var scale_y := maxf(1, height_mul)
