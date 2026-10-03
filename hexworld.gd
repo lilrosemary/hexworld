@@ -21,6 +21,15 @@ static func vec2_to_direction(vec2: Vector2) -> int:
 		return absi(v)
 
 
+## Get tile whose collider was hit by a physics query (ray or shape
+## intersection result), or null if no hexworld tile was hit.
+static func find_collision_tile(result: Dictionary) -> HexworldTile:
+	var hexworld := result.get("collider") as Hexworld
+	if hexworld:
+		return hexworld._body_tiles.get(result["rid"] as RID, null)
+	return null
+
+
 ########## Static end
 
 ## All tiles of the world. Not stored directly, see [member tile_data].
@@ -49,7 +58,13 @@ var _tile_changed: bool = true
 
 var index: Dictionary[int, HexworldTile] = {}
 
-var _cached_colliders: Dictionary[int, HexBody3D] = {}
+## Physics bodies of tiles indexed by tile key. Created directly in the physics
+## server, since thousands of nodes slow down whole tree operations (e.g.
+## propagate_call).
+var _tile_bodies: Dictionary[int, RID] = {}
+
+## Tiles indexed by their physics body, see find_collision_tile
+var _body_tiles: Dictionary[RID, HexworldTile] = {}
 
 
 func _process(_delta: float) -> void:
@@ -120,7 +135,10 @@ func rebuild() -> void:
 
 
 func _enter_tree() -> void:
+	set_notify_transform(true)
 	_create_floor()
+	# colliders are freed when exiting tree, so they need to be recreated
+	force_update()
 	_update_floor()
 
 
@@ -128,12 +146,16 @@ func _exit_tree() -> void:
 	_clear_colliders()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED:
+		_update_collider_transforms()
+
+
 func _clear_colliders() -> void:
-	for key in _cached_colliders:
-		var body := _cached_colliders[key] as HexBody3D
-		if is_instance_valid(body):
-			body.queue_free()
-	_cached_colliders.clear()
+	for key in _tile_bodies:
+		PhysicsServer3D.free_rid(_tile_bodies[key])
+	_tile_bodies.clear()
+	_body_tiles.clear()
 
 
 func _create_floor() -> void:
@@ -195,41 +217,49 @@ func _update_floor() -> void:
 			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.tile_height / 2., 0))
 		_floor_multi.set_instance_transform(idx, transf)
 
-	var shape := HexworldTile.tile_shape
+	_update_colliders()
+	_tile_changed = false
 
-	var new_keys: Dictionary[int, bool] = {}
-	for tile in valid_tiles:
-		new_keys[tile.key] = true
+
+## Create and free tile physics bodies so there is exactly one for each indexed
+## tile and update their transforms.
+func _update_colliders() -> void:
+	if not is_inside_tree():
+		return
 
 	var keys_to_remove: Array[int] = []
-	for key in _cached_colliders:
-		if not new_keys.has(key):
+	for key in _tile_bodies:
+		if not index.has(key):
 			keys_to_remove.append(key)
 	for key in keys_to_remove:
-		var body := _cached_colliders[key] as HexBody3D
-		if is_instance_valid(body):
-			remove_child(body)
-			body.queue_free()
-		_cached_colliders.erase(key)
+		PhysicsServer3D.free_rid(_tile_bodies[key])
+		_tile_bodies.erase(key)
 
-	for tile in valid_tiles:
-		if not _cached_colliders.has(tile.key):
-			var new_body := HexBody3D.new(tile)
-			var collider := CollisionShape3D.new()
-			collider.shape = shape
-			new_body.add_child(collider)
-			new_body.name = "Collider_" + str(tile.key)
-			add_child(new_body)
-			new_body.collision_layer = Utils.get_collision_layer("HexworldEditor")
-			_cached_colliders[tile.key] = new_body
+	var layer := Utils.get_collision_layer("HexworldEditor")
+	var space := get_world_3d().space
+	var shape := HexworldTile.tile_shape.get_rid()
+	_body_tiles.clear()
+	for key in index:
+		var body: RID = _tile_bodies.get(key, RID())
+		if not body.is_valid():
+			body = PhysicsServer3D.body_create()
+			PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
+			PhysicsServer3D.body_add_shape(body, shape)
+			PhysicsServer3D.body_set_collision_layer(body, layer)
+			PhysicsServer3D.body_set_collision_mask(body, 0)
+			# so query results report this node as the collider
+			PhysicsServer3D.body_attach_object_instance_id(body, get_instance_id())
+			PhysicsServer3D.body_set_space(body, space)
+			_tile_bodies[key] = body
+		_body_tiles[body] = index[key]
+	_update_collider_transforms()
 
-	for key in _cached_colliders:
-		var body: HexBody3D = _cached_colliders[key]
-		if is_instance_valid(body):
-			body.tile = index[key]
-			body.transform = index[key].get_transform()
 
-	_tile_changed = false
+func _update_collider_transforms() -> void:
+	if not is_inside_tree():
+		return
+	for body in _body_tiles:
+		PhysicsServer3D.body_set_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform * _body_tiles[body].get_transform())
 
 
 ## Rebuild the coordinate index from current tiles

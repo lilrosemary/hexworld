@@ -91,11 +91,10 @@ func _process(_delta: float) -> void:
 		ray_params.collide_with_bodies = true
 		ray_params.collision_mask = Utils.get_collision_layer("HexworldEditor")
 		var ray_result := _edited_object.get_world_3d().direct_space_state.intersect_ray(ray_params)
-		if ray_result:
-			var body := ray_result["collider"] as HexBody3D
-			if body:
-				_edited_object.coordinate = body.tile.coordinate
-				_edited_object.global_position = body.tile.world_position + Vector3.UP * (HexworldTile.tile_height / 2. - 0.05)
+		var tile := Hexworld.find_collision_tile(ray_result)
+		if tile:
+			_edited_object.coordinate = tile.coordinate
+			_edited_object.global_position = tile.world_position + Vector3.UP * (HexworldTile.tile_height / 2. - 0.05)
 
 
 func _get_plugin_icon() -> Texture2D:
@@ -185,14 +184,13 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld)
 		shape_q.transform = shape_q.transform.translated(camera_normal * CAST_DISTANCE * shape_result[1])
 		var shape_intersection := space.intersect_shape(shape_q)
 		if shape_intersection.size() > 0:
-			var near_hexbody := shape_intersection[0].collider as HexBody3D
-			var near_pos := shape_q.transform.origin + camera_normal * shape.radius
-			var direction := Hexworld.vec3_to_direction(near_pos - near_hexbody.position)
-			var tile := HexworldTile.new()
-
-			tile.position = near_hexbody.tile.get_coordinate_in_direction(direction)
-
-			return tile
+			var near_tile := Hexworld.find_collision_tile(shape_intersection[0])
+			if near_tile:
+				var near_pos := shape_q.transform.origin + camera_normal * shape.radius
+				var direction := Hexworld.vec3_to_direction(near_pos - near_tile.world_position)
+				var tile := HexworldTile.new()
+				tile.position = near_tile.get_coordinate_in_direction(direction)
+				return tile
 	return null
 
 
@@ -204,12 +202,7 @@ func _find_hovered_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld
 	var query := PhysicsRayQueryParameters3D.create(origin, end)
 	query.collide_with_bodies = true
 	query.collision_mask = Utils.get_collision_layer("HexworldEditor")
-	var result := space.intersect_ray(query)
-	var hexbody := result.collider as HexBody3D if result else null
-	if hexbody:
-		return hexbody.tile
-	else:
-		return null
+	return Hexworld.find_collision_tile(space.intersect_ray(query))
 
 
 ## Add project setting with given default unless it already exists
