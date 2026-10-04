@@ -40,10 +40,10 @@ var tiles: Array[HexworldTile]:
 		force_update()
 
 ## Compact text serialization of [member tiles] used for saving the scene. One
-## tile per line in format `x y z [material] [#color]`, sorted by z and x so
-## the scene file produces readable diffs. Material is omitted for tiles using
-## [member default_material], color is a html hex string prefixed by `#` and
-## is omitted when white.
+## tile per line in format `x y z [material] [#color] [~]`, sorted by z and x
+## so the scene file produces readable diffs. Material is omitted for tiles
+## using [member default_material], color is a html hex string prefixed by `#`
+## and is omitted when white, `~` marks [member HexworldTile.transition].
 @export_storage var tile_data: String:
 	get:
 		return _serialize_tiles()
@@ -216,6 +216,36 @@ func get_material_layer(material_name: StringName) -> int:
 	return _material_layers.get(key, _material_layers.get(default_material, 0))
 
 
+## Multimesh instance color of a tile with [member HexworldTile.transition],
+## see [method HexworldTile.encode_transition]. [param neighbours] contains
+## the neighbouring tile (or null) in each direction. Each top corner gets the
+## share of materials of the tiles meeting there, see
+## [method _get_corner_weights], and the tile is dithered between the two
+## materials prevailing on its corners.
+func get_transition_color(tile: HexworldTile, neighbours: Array[HexworldTile]) -> Color:
+	var corner_weights: Array[Dictionary] = []
+	var totals: Dictionary[int, float] = {}
+	for corner in range(HexworldTile.DIRECTIONS.size()):
+		var weights := _get_corner_weights([tile, neighbours[corner], neighbours[(corner + 1) % neighbours.size()]])
+		corner_weights.append(weights)
+		for layer in weights:
+			totals[layer] = (totals.get(layer, 0.) as float) + weights[layer]
+	var layers: Array[int]
+	layers.assign(totals.keys())
+	layers.sort_custom(func (a: int, b: int) -> bool:
+		return totals[a] > totals[b] if not is_equal_approx(totals[a], totals[b]) else a < b
+	)
+	var layer_a := layers[0]
+	var layer_b := layers[1] if layers.size() > 1 else layer_a
+	var blends: Array[float] = []
+	for weights: Dictionary in corner_weights:
+		var weight_a: float = weights.get(layer_a, 0.)
+		var weight_b: float = weights.get(layer_b, 0.)
+		# corner of only other materials, keep it in the middle
+		blends.append(weight_b / (weight_a + weight_b) if weight_a + weight_b > 0. else 0.5)
+	return HexworldTile.encode_transition(layer_a, layer_b, blends)
+
+
 ## Shader material the tiles are drawn with. Can be used to draw tiles outside
 ## of the hexworld (e.g. previews) with the same textures.
 func get_floor_material() -> ShaderMaterial:
@@ -329,11 +359,14 @@ func _update_floor() -> void:
 		# each side reaches down only to its neighbour, hidden sides collapse
 		# in the shader
 		var side_drops: Array[int] = []
+		var neighbours: Array[HexworldTile] = []
 		for direction in range(HexworldTile.DIRECTIONS.size()):
 			var neighbour := get_tile_in_direction(tile, direction)
+			neighbours.append(neighbour)
 			side_drops.append(tile.coordinate.y - neighbour.coordinate.y if neighbour else EDGE_SIDE_DROP)
-		_floor_multi.set_instance_color(idx, tile.color)
-		_floor_multi.set_instance_custom_data(idx, HexworldTile.encode_custom_data(get_material_layer(tile.material), side_drops))
+		# instance color isn't used as tint, it carries transition data
+		_floor_multi.set_instance_color(idx, get_transition_color(tile, neighbours) if tile.transition else Color())
+		_floor_multi.set_instance_custom_data(idx, HexworldTile.encode_custom_data(get_material_layer(tile.material), side_drops, tile.transition))
 		var transf := tile.get_transform()
 		_floor_multi.set_instance_transform(idx, transf)
 		var deepest := clampi(side_drops.max() as int, 1, HexworldTile.MAX_SIDE_DROP)
@@ -345,6 +378,23 @@ func _update_floor() -> void:
 
 	_update_colliders()
 	_tile_changed = false
+
+
+## Share of each material layer at a corner where given tiles (null when
+## missing) meet. Only tiles without transition decide it, so a transition
+## tile goes fully into its plain neighbours' materials at their corners.
+## Corners touching only transition tiles use their materials, so wider
+## transitions can be shaped by painting materials of the transition tiles.
+func _get_corner_weights(corner_tiles: Array[HexworldTile]) -> Dictionary[int, float]:
+	var existing := corner_tiles.filter(func (tile: HexworldTile) -> bool: return tile != null)
+	var deciding := existing.filter(func (tile: HexworldTile) -> bool: return not tile.transition)
+	if deciding.is_empty():
+		deciding = existing
+	var out: Dictionary[int, float] = {}
+	for tile: HexworldTile in deciding:
+		var layer := get_material_layer(tile.material)
+		out[layer] = (out.get(layer, 0.) as float) + 1. / deciding.size()
+	return out
 
 
 ## Rebuild floor texture arrays unless they already contain all materials
@@ -439,6 +489,8 @@ func _serialize_tiles() -> String:
 			line += " " + tile.material
 		if tile.color != Color.WHITE:
 			line += " #" + tile.color.to_html(tile.color.a < 1.)
+		if tile.transition:
+			line += " ~"
 		lines.append(line)
 	return "\n".join(lines)
 
@@ -449,13 +501,15 @@ func _deserialize_tiles(data: String) -> Array[HexworldTile]:
 		var parts := line.strip_edges().split(" ", false)
 		if parts.is_empty():
 			continue
-		if parts.size() < 3 or parts.size() > 5:
+		if parts.size() < 3 or parts.size() > 6:
 			push_error("Hexworld: invalid tile line '%s'" % line)
 			continue
 		var tile := HexworldTile.new()
 		tile.position = Vector3i(parts[0].to_int(), parts[1].to_int(), parts[2].to_int())
 		for part in parts.slice(3):
-			if part.begins_with("#"):
+			if part == "~":
+				tile.transition = true
+			elif part.begins_with("#"):
 				tile.color = Color.html(part)
 			else:
 				tile.material = StringName(part)

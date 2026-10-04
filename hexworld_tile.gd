@@ -22,6 +22,18 @@ const DEFAULT_HEIGHT := 0.25
 ## [method encode_custom_data].
 const MAX_SIDE_DROP := 15
 
+## Bit of the material layer channel of custom data marking a tile with linear
+## transition, see [method encode_custom_data].
+const TRANSITION_FLAG := 1024
+
+## Number of material layers that can take part in a transition, see
+## [method encode_transition].
+const MAX_TRANSITION_LAYERS := 32
+
+## Number of steps the blend of a transition corner is quantized to, see
+## [method encode_transition].
+const MAX_TRANSITION_BLEND := 15
+
 ## Material the tile mesh is drawn with.
 const TILE_MATERIAL := preload("res://addons/hexworld/tile_material.tres")
 
@@ -82,14 +94,38 @@ static func reload_settings() -> void:
 ## contains for each direction (see [constant DIRECTIONS]) the number of
 ## levels its side reaches down (0 hides it). Two sides are packed into each
 ## of the g, b, a channels, so the values stay exact even in half floats.
-static func encode_custom_data(material_layer: int, side_drops: Array[int]) -> Color:
+## [param transition] marks a tile whose top is drawn using the instance color
+## encoded by [method encode_transition].
+static func encode_custom_data(material_layer: int, side_drops: Array[int], transition: bool = false) -> Color:
 	assert(side_drops.size() == DIRECTIONS.size())
+	assert(material_layer < TRANSITION_FLAG)
 	var packed: Array[int] = []
 	for pair in range(3):
 		var first := clampi(side_drops[pair * 2], 0, MAX_SIDE_DROP)
 		var second := clampi(side_drops[pair * 2 + 1], 0, MAX_SIDE_DROP)
 		packed.append(first | second << 4)
-	return Color(material_layer, packed[0], packed[1], packed[2])
+	return Color(material_layer | (TRANSITION_FLAG if transition else 0), packed[0], packed[1], packed[2])
+
+
+## Multimesh instance color of a tile with linear transition. Its top is
+## dithered between material layers [param layer_a] and [param layer_b],
+## [param corner_blends] contains for each top corner (corner n lies between
+## directions n and n + 1) the share of [param layer_b] (0 - 1), which is
+## interpolated across the top, center getting their average. The layers are
+## packed in the r channel, corners quantized to 4 bits two per each of the
+## g, b, a channels, so the values stay exact even in half floats.
+static func encode_transition(layer_a: int, layer_b: int, corner_blends: Array[float]) -> Color:
+	assert(corner_blends.size() == DIRECTIONS.size())
+	if layer_a >= MAX_TRANSITION_LAYERS or layer_b >= MAX_TRANSITION_LAYERS:
+		push_warning("Hexworld: only first %d materials can be used in transitions" % MAX_TRANSITION_LAYERS)
+		layer_a = mini(layer_a, MAX_TRANSITION_LAYERS - 1)
+		layer_b = mini(layer_b, MAX_TRANSITION_LAYERS - 1)
+	var packed: Array[int] = []
+	for pair in range(3):
+		var first := roundi(clampf(corner_blends[pair * 2], 0., 1.) * MAX_TRANSITION_BLEND)
+		var second := roundi(clampf(corner_blends[pair * 2 + 1], 0., 1.) * MAX_TRANSITION_BLEND)
+		packed.append(first | second << 4)
+	return Color(layer_a + layer_b * MAX_TRANSITION_LAYERS, packed[0], packed[1], packed[2])
 
 
 static func compute_key(pos: Vector3i) -> int:
@@ -201,6 +237,10 @@ var color: Color = Color.WHITE
 ## hexworld's [member Hexworld.default_material].
 var material: StringName
 
+## Whether the tile's top is dithered between materials of its neighbours
+## instead of showing a hard step, see [method Hexworld.get_transition_color].
+var transition: bool = false
+
 var key: int:
 	get:
 		return compute_key(self.position)
@@ -223,6 +263,16 @@ var coordinate: Vector3i:
 		return position
 	set(v):
 		position = v
+
+
+## New tile with the same properties.
+func copy() -> HexworldTile:
+	var out := HexworldTile.new()
+	out.position = position
+	out.color = color
+	out.material = material
+	out.transition = transition
+	return out
 
 
 func get_transform() -> Transform3D:

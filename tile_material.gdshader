@@ -3,6 +3,15 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_toon, specular_toon
 stencil_mode write, compare_always, 1;
 
 const float COS_30 = cos(radians(30.));
+// Bit of INSTANCE_CUSTOM.r marking a tile with linear transition, see
+// HexworldTile.TRANSITION_FLAG.
+const int TRANSITION_FLAG = 1024;
+// See HexworldTile.MAX_TRANSITION_LAYERS and MAX_TRANSITION_BLEND.
+const int MAX_TRANSITION_LAYERS = 32;
+const float MAX_TRANSITION_BLEND = 15.;
+// Offset of the transition noise space, so it doesn't follow the see-through
+// noise.
+const vec2 TRANSITION_NOISE_OFFSET = vec2(-2000.);
 
 uniform vec4 albedo : source_color = vec4(1., 1., 1., 1.);
 // Textures of all materials used by the hexworld, one layer per material, see
@@ -27,6 +36,13 @@ varying flat vec2 tile_center;
 // Texture array layer of the tile's material, taken from INSTANCE_CUSTOM.r.
 // INSTANCE_CUSTOM.gba contain side drops, see side_drop().
 varying flat int material_layer;
+// Layers the top of a transition tile is dithered between, both equal to
+// material_layer for other tiles. Taken from instance COLOR, which carries
+// transition data instead of a tint, see HexworldTile.encode_transition.
+varying flat int transition_layer_a;
+varying flat int transition_layer_b;
+// Share of transition_layer_b on the top, interpolated from the corners.
+varying float transition_blend;
 
 uniform vec3 uv1_scale;
 uniform vec3 uv1_offset;
@@ -56,18 +72,32 @@ uniform float see_through_front_distance = 0.75;
 uniform float see_through_opacity = 0.2;
 // Size of the see-through noise blobs in texture texels.
 uniform float see_through_grain = 4.;
+
+// Size of the transition noise blobs in texture texels.
+uniform float transition_grain : hint_range(0.5, 16., 0.5) = 2;
+// Middle part of a transition where the materials mix, the rest shows only
+// one of them. 1 mixes over the whole transition, 1/3 keeps the first third
+// fully the first material and the last third the second one.
+uniform float transition_width : hint_range(0.01, 1., 0.01) = 0.7;
 // Part of the radius over which tiles fade in at the circle edge.
 const float SEE_THROUGH_EDGE = 0.35;
 // Fragments up to this height above the origin are its floor, not covering.
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
-// Stretch of the summed noise, which otherwise clusters around 0.5.
-const float SEE_THROUGH_NOISE_CONTRAST = 2.2;
+// Stretch of the summed blob noise, which otherwise clusters around 0.5.
+const float BLOB_NOISE_CONTRAST = 2.2;
 
 // Number of levels the side reaches down from the tile's top, 0 means hidden.
 // Packed by HexworldTile.encode_custom_data, two sides per channel.
 int side_drop(int side, vec4 custom) {
 	float pair = side < 2 ? custom.g : (side < 4 ? custom.b : custom.a);
 	return (int(round(pair)) >> ((side % 2) * 4)) & 15;
+}
+
+// Share of the second layer at given top corner of a transition tile, packed
+// by HexworldTile.encode_transition, two corners per channel.
+float transition_corner(int corner, vec4 color) {
+	float pair = corner < 2 ? color.g : (corner < 4 ? color.b : color.a);
+	return float((int(round(pair)) >> ((corner % 2) * 4)) & 15) / MAX_TRANSITION_BLEND;
 }
 
 void vertex() {
@@ -93,7 +123,28 @@ void vertex() {
 	BINORMAL += vec3(0.0, 1.0, 0.0) * abs(normal.z);
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
-	material_layer = int(round(INSTANCE_CUSTOM.r));
+	int layer_data = int(round(INSTANCE_CUSTOM.r));
+	material_layer = layer_data & (TRANSITION_FLAG - 1);
+	transition_layer_a = material_layer;
+	transition_layer_b = material_layer;
+	transition_blend = 0.;
+	if ((layer_data & TRANSITION_FLAG) != 0) {
+		int layers = int(round(COLOR.r));
+		transition_layer_a = layers % MAX_TRANSITION_LAYERS;
+		transition_layer_b = layers / MAX_TRANSITION_LAYERS;
+		// top cap is made of the center and six corners, corner n at angle
+		// 30° + n * 60°, the blend is interpolated linearly between them
+		if (NORMAL.y > 0.5) {
+			if (length(VERTEX.xz) < tile_radius * 0.5) {
+				for (int corner = 0; corner < 6; corner++) {
+					transition_blend += transition_corner(corner, COLOR) / 6.;
+				}
+			} else {
+				int corner = int(round((atan(VERTEX.z, VERTEX.x) - PI / 6.) / (PI / 3.)));
+				transition_blend = transition_corner((corner + 12) % 6, COLOR);
+			}
+		}
+	}
 	tile_top = (MODEL_MATRIX * vec4(0., tile_height / 2., 0., 1.)).y;
 	tile_center = MODEL_MATRIX[3].xz;
 	size_scale = tile_radius / 0.5;
@@ -121,10 +172,11 @@ float value_noise(vec2 p) {
 }
 
 // Two octaves of value noise stretched back to roughly 0..1, so thresholding
-// it against opacity covers about the expected share of the surface.
-float see_through_noise(vec2 p) {
+// it against a share (opacity, transition blend) covers about that share of
+// the surface.
+float blob_noise(vec2 p) {
 	float n = value_noise(p) * 0.65 + value_noise(p * 2.13 + vec2(17.3, 5.1)) * 0.35;
-	return clamp((n - 0.5) * SEE_THROUGH_NOISE_CONTRAST + 0.5, 0., 1.);
+	return clamp((n - 0.5) * BLOB_NOISE_CONTRAST + 0.5, 0., 1.);
 }
 
 // Vibe-coded, ngl
@@ -143,10 +195,19 @@ void fragment() {
 	vec2 top_uv = world_uv.xz;
 
 	float layer = float(material_layer);
-	vec4 albedo_tex = texture(texture_albedo, vec3(top_uv, layer));
+	// transition tiles pick the top layer by thresholding blob noise like the
+	// see-through, in texels so it stays stuck to the world. Clamped so blends
+	// of exactly 0 and 1 show only one layer.
+	vec2 transition_pos = top_uv * vec2(textureSize(texture_albedo, 0).xy) / transition_grain + TRANSITION_NOISE_OFFSET;
+	float transition_noise = clamp(blob_noise(transition_pos), 0.001, 0.999);
+	// smoothstep makes the mixing strongest in the middle, fading out to the
+	// sides like a bell curve
+	float blend = smoothstep(0.5 - transition_width / 2., 0.5 + transition_width / 2., transition_blend);
+	float top_layer = float(transition_noise < blend ? transition_layer_b : transition_layer_a);
+	vec4 albedo_tex = texture(texture_albedo, vec3(top_uv, top_layer));
 	vec4 albedo_side_tex = texture(texture_side_albedo, vec3(side_uv, layer));
 	vec4 albedo_top_edge_tex = texture(texture_top_albedo, vec3(side_uv, layer));
-	vec3 top_normal = texture(texture_normal, vec3(top_uv, layer)).rgb;
+	vec3 top_normal = texture(texture_normal, vec3(top_uv, top_layer)).rgb;
 	vec3 side_normal = texture(texture_side_normal, vec3(side_uv, layer)).rgb;
 
 	// side_uv.y starts at 0 on the top edge, the texture repeats only around
@@ -156,7 +217,7 @@ void fragment() {
 
 	NORMAL_MAP = mix(side_normal, top_normal, v_normal.y);
 	NORMAL_MAP_DEPTH = normal_scale;
-	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, v_normal.y) * COLOR.rgb;
+	ALBEDO = albedo.rgb * mix(side_albedo, albedo_tex.rgb, v_normal.y);
 
 	const vec3 LIGHT_MUL = vec3(1, 1, 1);
 	const vec3 BORDER_MUL = vec3(0.6, 0.6, 0.6);
@@ -194,7 +255,7 @@ void fragment() {
 			bool top = v_normal.y > 0.5;
 			vec2 texels = vec2(top ? textureSize(texture_albedo, 0).xy : textureSize(texture_side_albedo, 0).xy);
 			vec2 grain_pos = (top ? top_uv : side_uv) * texels / see_through_grain;
-			if (opacity < 1. && see_through_noise(grain_pos + (top ? vec2(0.) : vec2(1000.))) >= opacity) {
+			if (opacity < 1. && blob_noise(grain_pos + (top ? vec2(0.) : vec2(1000.))) >= opacity) {
 				discard;
 			}
 		}

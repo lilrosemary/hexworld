@@ -68,6 +68,14 @@ toggle_mode = true
 button_group = SubResource("ButtonGroup_tools")
 text = "Paint"
 
+[node name="TransitionTool" type="Button" parent="ToolsRow" unique_id=1820374651]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click sets whether highlighted tiles dither between materials of their neighbours instead of a hard step. Ctrl + left click picks the setting of the hovered tile. Tiles with transition are marked while the tool is selected."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Transition"
+
 [node name="BrushSizeRow" type="HBoxContainer" parent="." unique_id=1847201936]
 layout_mode = 2
 
@@ -119,6 +127,18 @@ min_value = -100.0
 value = 1.0
 allow_greater = true
 allow_lesser = true
+
+[node name="TransitionRow" type="HBoxContainer" parent="." unique_id=519283746]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Transition" type="CheckBox" parent="TransitionRow" unique_id=1376492058]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Whether painted tiles get linear transition (on) or a hard step (off) between materials of their neighbours."
+button_pressed = true
+text = "Linear transition"
 
 [node name="MaterialRow" type="VBoxContainer" parent="." unique_id=1093755201]
 unique_name_in_owner = true

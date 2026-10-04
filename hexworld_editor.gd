@@ -39,6 +39,12 @@ var current_material: StringName:
 		current_material = v
 		_update_ui()
 
+## Value of [member HexworldTile.transition] the TRANSITION tool applies
+var transition := true:
+	set(v):
+		transition = v
+		_update_ui()
+
 @onready var _none_button := %NoneTool as Button
 
 @onready var _add_button := %AddTool as Button
@@ -51,6 +57,8 @@ var current_material: StringName:
 
 @onready var _paint_button := %PaintTool as Button
 
+@onready var _transition_button := %TransitionTool as Button
+
 @onready var _brush_size_input := %BrushSize as SpinBox
 
 @onready var _height_row := %HeightRow as Control
@@ -60,6 +68,10 @@ var current_material: StringName:
 @onready var _delta_row := %DeltaRow as Control
 
 @onready var _delta_input := %Delta as SpinBox
+
+@onready var _transition_row := %TransitionRow as Control
+
+@onready var _transition_input := %Transition as CheckBox
 
 @onready var _material_row := %MaterialRow as Control
 
@@ -97,6 +109,8 @@ func _ready() -> void:
 	_set_height_button.pressed.connect(func () -> void: current_tool = Tool.SET_HEIGHT)
 	_shift_height_button.pressed.connect(func () -> void: current_tool = Tool.SHIFT_HEIGHT)
 	_paint_button.pressed.connect(func () -> void: current_tool = Tool.PAINT)
+	_transition_button.pressed.connect(func () -> void: current_tool = Tool.TRANSITION)
+	_transition_input.toggled.connect(func (on: bool) -> void: transition = on)
 	_materials_list.item_selected.connect(func (idx: int) -> void: current_material = _materials_list.get_item_metadata(idx))
 	_reload_materials_button.pressed.connect(func () -> void: reload_materials_requested.emit())
 	_brush_size_input.value_changed.connect(func (value: float) -> void: brush_size = int(value))
@@ -114,6 +128,9 @@ func _update_ui() -> void:
 	_set_height_button.set_pressed_no_signal(current_tool == Tool.SET_HEIGHT)
 	_shift_height_button.set_pressed_no_signal(current_tool == Tool.SHIFT_HEIGHT)
 	_paint_button.set_pressed_no_signal(current_tool == Tool.PAINT)
+	_transition_button.set_pressed_no_signal(current_tool == Tool.TRANSITION)
+	_transition_input.set_pressed_no_signal(transition)
+	_transition_row.visible = current_tool == Tool.TRANSITION
 	_brush_size_input.set_value_no_signal(brush_size)
 	_height_input.set_value_no_signal(target_height)
 	_height_row.visible = current_tool == Tool.SET_HEIGHT
@@ -140,4 +157,6 @@ enum Tool {
 	SHIFT_HEIGHT,
 	## Set material of hovered tiles to current_material
 	PAINT,
+	## Set HexworldTile.transition of hovered tiles to transition
+	TRANSITION,
 }

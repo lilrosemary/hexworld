@@ -10,8 +10,16 @@ const CAST_DISTANCE := 10000
 ## Color of the overlay marking tiles affected by remove/height changes
 const HIGHLIGHT_COLOR := Color(1., 0.25, 0.2, 0.4)
 
+## Color of the overlay marking tiles with transition while the TRANSITION
+## tool is selected
+const TRANSITION_MARK_COLOR := Color(0.2, 0.5, 1., 0.35)
+
 ## Scale of the highlight overlay relative to the tile, so it encloses it
 const HIGHLIGHT_SCALE := Vector3(1.04, 1.2, 1.04)
+
+## Scale of the transition marks, slightly smaller than the highlight so both
+## stay visible on the same tile
+const TRANSITION_MARK_SCALE := Vector3(1.02, 1.1, 1.02)
 
 
 static func _prepare_preview_instance() -> MultiMeshInstance3D:
@@ -27,20 +35,21 @@ static func _prepare_preview_instance() -> MultiMeshInstance3D:
 	return instance
 
 
-static func _prepare_highlight_instance() -> MultiMeshInstance3D:
+## Overlay drawing given color over tiles set by [method _show_overlay].
+static func _prepare_overlay_instance(overlay_name: StringName, color: Color) -> MultiMeshInstance3D:
 	var multi := MultiMesh.new()
 	multi.mesh = HexworldTile.tile_mesh
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = HIGHLIGHT_COLOR
+	material.albedo_color = color
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = multi
 	instance.material_override = material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	instance.visible = false
-	instance.name = "HighlightTiles"
+	instance.name = overlay_name
 	return instance
 
 ########### Static end
@@ -57,6 +66,9 @@ var _preview_instance: MultiMeshInstance3D = _prepare_preview_instance()
 ## Overlay marking existing tiles within the brush around hovered tile
 var _highlight_instance: MultiMeshInstance3D
 
+## Overlay marking tiles with transition while the TRANSITION tool is selected
+var _transition_mark_instance: MultiMeshInstance3D
+
 ## Editor panel settings kept here so they survive the panel being recreated
 var _tool := HexworldEditor.Tool.NONE
 
@@ -67,6 +79,8 @@ var _target_height := 0
 var _height_delta := 1
 
 var _material: StringName
+
+var _transition := true
 
 ## Materials available when last checked, to detect added/removed directories
 var _known_materials: Array[StringName]
@@ -118,6 +132,8 @@ func _exit_tree() -> void:
 	_edit(null)
 	if is_instance_valid(_highlight_instance):
 		_highlight_instance.queue_free()
+	if is_instance_valid(_transition_mark_instance):
+		_transition_mark_instance.queue_free()
 
 
 func _handles(object: Object) -> bool:
@@ -128,12 +144,15 @@ func _edit(object: Object) -> void:
 	var hexworld := object as Hexworld
 	if is_instance_valid(_highlight_instance):
 		_highlight_instance.visible = false
+	if is_instance_valid(_transition_mark_instance):
+		_transition_mark_instance.visible = false
 	if _editor:
 		_tool = _editor.current_tool
 		_brush_size = _editor.brush_size
 		_target_height = _editor.target_height
 		_height_delta = _editor.height_delta
 		_material = _editor.current_material
+		_transition = _editor.transition
 		remove_control_from_bottom_panel(_editor)
 		_editor.queue_free()
 		_editor = null
@@ -147,8 +166,13 @@ func _edit(object: Object) -> void:
 		if not is_instance_valid(_highlight_instance) or _highlight_instance.get_parent() != hexworld:
 			if is_instance_valid(_highlight_instance):
 				_highlight_instance.queue_free()
-			_highlight_instance = _prepare_highlight_instance()
+			_highlight_instance = _prepare_overlay_instance(&"HighlightTiles", HIGHLIGHT_COLOR)
 			hexworld.add_child(_highlight_instance)
+		if not is_instance_valid(_transition_mark_instance) or _transition_mark_instance.get_parent() != hexworld:
+			if is_instance_valid(_transition_mark_instance):
+				_transition_mark_instance.queue_free()
+			_transition_mark_instance = _prepare_overlay_instance(&"TransitionMarks", TRANSITION_MARK_COLOR)
+			hexworld.add_child(_transition_mark_instance)
 		var editor := HexworldEditorScene.instantiate() as HexworldEditor
 		editor.hexworld = hexworld
 		editor.current_tool = _tool
@@ -156,6 +180,7 @@ func _edit(object: Object) -> void:
 		editor.target_height = _target_height
 		editor.height_delta = _height_delta
 		editor.current_material = _material
+		editor.transition = _transition
 		editor.reload_materials_requested.connect(_reload_materials)
 		_editor = editor
 		add_control_to_bottom_panel(editor, "Hexworld")
@@ -190,6 +215,7 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	if current_tool == HexworldEditor.Tool.NONE:
 		_preview_tiles([])
 		_highlight_tiles([])
+		_mark_transition_tiles([])
 		return AfterGUIInput.AFTER_GUI_INPUT_PASS
 	var after := AfterGUIInput.AFTER_GUI_INPUT_PASS
 
@@ -222,6 +248,10 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	if _hovered_tile and current_tool != HexworldEditor.Tool.ADD:
 		highlighted = _get_brush_existing_tiles(hexworld, _hovered_tile)
 	_highlight_tiles(highlighted)
+	var transition_tiles: Array[HexworldTile]
+	if current_tool == HexworldEditor.Tool.TRANSITION:
+		transition_tiles.assign(hexworld.tiles.filter(func (tile: HexworldTile) -> bool: return tile != null and tile.transition))
+	_mark_transition_tiles(transition_tiles)
 
 	return after
 
@@ -258,6 +288,13 @@ func _apply_tool(hexworld: Hexworld) -> void:
 					var material := hexworld.normalize_material(_editor.get_effective_material())
 					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
 						_set_tile_material(hexworld, tile, material)
+		HexworldEditor.Tool.TRANSITION:
+			if _hovered_tile:
+				if Input.is_key_label_pressed(KEY_CTRL):
+					_editor.transition = _hovered_tile.transition
+				else:
+					for tile in _get_brush_existing_tiles(hexworld, _hovered_tile):
+						_set_tile_transition(hexworld, tile, _editor.transition)
 
 
 func _preview_tiles(tiles: Array[HexworldTile]) -> void:
@@ -272,11 +309,21 @@ func _preview_tiles(tiles: Array[HexworldTile]) -> void:
 
 
 func _highlight_tiles(tiles: Array[HexworldTile]) -> void:
-	var multi := _highlight_instance.multimesh
+	_show_overlay(_highlight_instance, tiles, HIGHLIGHT_SCALE)
+
+
+func _mark_transition_tiles(tiles: Array[HexworldTile]) -> void:
+	_show_overlay(_transition_mark_instance, tiles, TRANSITION_MARK_SCALE)
+
+
+## Draw overlay instance created by [method _prepare_overlay_instance] over
+## given tiles, hide it if there are none.
+func _show_overlay(instance: MultiMeshInstance3D, tiles: Array[HexworldTile], scale: Vector3) -> void:
+	var multi := instance.multimesh
 	multi.instance_count = tiles.size()
 	for idx in range(tiles.size()):
-		multi.set_instance_transform(idx, tiles[idx].get_transform().scaled_local(HIGHLIGHT_SCALE))
-	_highlight_instance.visible = not tiles.is_empty()
+		multi.set_instance_transform(idx, tiles[idx].get_transform().scaled_local(scale))
+	instance.visible = not tiles.is_empty()
 
 
 ## New tiles at the same height as center tile for every empty coordinate
@@ -390,6 +437,8 @@ func _on_project_settings_changed() -> void:
 	_preview_instance.multimesh.mesh = HexworldTile.tile_mesh
 	if is_instance_valid(_highlight_instance):
 		_highlight_instance.multimesh.mesh = HexworldTile.tile_mesh
+	if is_instance_valid(_transition_mark_instance):
+		_transition_mark_instance.multimesh.mesh = HexworldTile.tile_mesh
 	_preview_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
 	var root := EditorInterface.get_edited_scene_root()
 	if root:
@@ -415,10 +464,8 @@ func _add_tile(hexworld: Hexworld, tile: HexworldTile) -> void:
 func _set_tile_height(hexworld: Hexworld, tile: HexworldTile, y: int) -> void:
 	if tile.height == y:
 		return
-	var new_tile := HexworldTile.new()
+	var new_tile := tile.copy()
 	new_tile.position = Vector3i(tile.position.x, y, tile.position.z)
-	new_tile.color = tile.color
-	new_tile.material = tile.material
 	_remove_tile(hexworld, tile)
 	_add_tile(hexworld, new_tile)
 
@@ -428,10 +475,19 @@ func _set_tile_height(hexworld: Hexworld, tile: HexworldTile, y: int) -> void:
 func _set_tile_material(hexworld: Hexworld, tile: HexworldTile, material: StringName) -> void:
 	if tile.material == material:
 		return
-	var new_tile := HexworldTile.new()
-	new_tile.position = tile.position
-	new_tile.color = tile.color
+	var new_tile := tile.copy()
 	new_tile.material = material
+	_remove_tile(hexworld, tile)
+	_add_tile(hexworld, new_tile)
+
+
+## Change tile's transition as part of current batch of edits. Replaces the
+## tile like [method _set_tile_height].
+func _set_tile_transition(hexworld: Hexworld, tile: HexworldTile, transition: bool) -> void:
+	if tile.transition == transition:
+		return
+	var new_tile := tile.copy()
+	new_tile.transition = transition
 	_remove_tile(hexworld, tile)
 	_add_tile(hexworld, new_tile)
 
