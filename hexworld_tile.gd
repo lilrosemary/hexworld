@@ -96,7 +96,7 @@ static func reload_settings() -> void:
 ## of the g, b, a channels, so the values stay exact even in half floats.
 ## [param transition] marks a tile whose top is drawn using the instance color
 ## encoded by [method encode_transition].
-static func encode_custom_data(material_layer: int, side_drops: Array[int], transition: bool = false) -> Color:
+static func encode_custom_data(material_layer: int, side_drops: Array[int], transition_state: bool = false) -> Color:
 	assert(side_drops.size() == DIRECTIONS.size())
 	assert(material_layer < TRANSITION_FLAG)
 	var packed: Array[int] = []
@@ -104,7 +104,7 @@ static func encode_custom_data(material_layer: int, side_drops: Array[int], tran
 		var first := clampi(side_drops[pair * 2], 0, MAX_SIDE_DROP)
 		var second := clampi(side_drops[pair * 2 + 1], 0, MAX_SIDE_DROP)
 		packed.append(first | second << 4)
-	return Color(material_layer | (TRANSITION_FLAG if transition else 0), packed[0], packed[1], packed[2])
+	return Color(material_layer | (TRANSITION_FLAG if transition_state else 0), packed[0], packed[1], packed[2])
 
 
 ## Multimesh instance color of a tile with linear transition. Its top is
