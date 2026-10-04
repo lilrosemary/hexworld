@@ -1,8 +1,8 @@
-[gd_resource type="CylinderMesh" format=3 uid="uid://dc1o0pr21uysa"]
+[gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" uid="uid://cdl0hcyhbyg7x" path="res://addons/hexworld/tile_material.gdshader" id="1_nk3jl"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_nk3jl"]
+[resource]
 render_priority = 0
 shader = ExtResource("1_nk3jl")
 shader_parameter/albedo = Color(1, 1, 1, 1)
@@ -17,10 +17,3 @@ shader_parameter/see_through_min_height = 0.5
 shader_parameter/see_through_front_distance = 0.75
 shader_parameter/see_through_opacity = 0.2
 shader_parameter/see_through_grain = 4.0
-
-[resource]
-material = SubResource("ShaderMaterial_nk3jl")
-height = 0.25
-radial_segments = 6
-rings = 1
-cap_bottom = false

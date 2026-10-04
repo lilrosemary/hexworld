@@ -18,7 +18,6 @@ uniform float normal_scale : hint_range(-16.0, 16.0);
 
 varying vec3 world_uv;
 varying vec3 v_normal;
-varying float scale_y;
 varying vec2 v_vertex;
 varying float size_scale;
 // World height of the tile's top face.
@@ -26,7 +25,7 @@ varying flat float tile_top;
 // World x, z of the tile's center.
 varying flat vec2 tile_center;
 // Texture array layer of the tile's material, taken from INSTANCE_CUSTOM.r.
-// The remaining custom channels are free (e.g. for neighbour materials).
+// INSTANCE_CUSTOM.gba contain side drops, see side_drop().
 varying flat int material_layer;
 
 uniform vec3 uv1_scale;
@@ -37,7 +36,7 @@ uniform vec3 uv1_offset;
 // tile shading is computed relative to the tile size of 0.5 and disabled for
 // small tiles.
 instance uniform float tile_radius = 0.5;
-// Height of the tile mesh in world units (before scaling), set by Hexworld.
+// Height of a single tile level in world units, set by Hexworld.
 instance uniform float tile_height = 0.25;
 
 // See-through circle, set by Hexworld. Fragments higher than
@@ -64,11 +63,25 @@ const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
 // Stretch of the summed noise, which otherwise clusters around 0.5.
 const float SEE_THROUGH_NOISE_CONTRAST = 2.2;
 
+// Number of levels the side reaches down from the tile's top, 0 means hidden.
+// Packed by HexworldTile.encode_custom_data, two sides per channel.
+int side_drop(int side, vec4 custom) {
+	float pair = side < 2 ? custom.g : (side < 4 ? custom.b : custom.a);
+	return (int(round(pair)) >> ((side % 2) * 4)) & 15;
+}
+
 void vertex() {
+	// side vertices have side index in UV2.x and 1 in UV2.y on the bottom edge,
+	// which is moved down to the neighbour's top, collapsing hidden sides into
+	// degenerate triangles that don't get rasterized
+	if (UV2.y > 0.5) {
+		float drop = float(side_drop(int(round(UV2.x)), INSTANCE_CUSTOM));
+		VERTEX.y = tile_height * (0.5 - drop);
+		UV.y = drop * 0.5;
+	}
+
 	vec3 normal = MODEL_NORMAL_MATRIX * NORMAL;
 	v_normal = NORMAL;
-
-	scale_y = MODEL_MATRIX[1][1];
 
 	TANGENT = vec3(0.0, 0.0, -1.0) * abs(normal.x);
 	TANGENT += vec3(1.0, 0.0, 0.0) * abs(normal.y);
@@ -124,8 +137,9 @@ float is_inside_hexagon(vec2 p, float r) {
 
 void fragment() {
 	// UV.x goes once around the tile, so the side texture is scaled by the
-	// tile perimeter to keep its density in world units
-	vec2 side_uv = UV * vec2(size_scale, scale_y) * vec2(3.06, 0.55);
+	// tile perimeter to keep its density in world units, UV.y grows by 0.5 per
+	// level
+	vec2 side_uv = UV * vec2(size_scale, 1.) * vec2(3.06, 0.55);
 	vec2 top_uv = world_uv.xz;
 
 	float layer = float(material_layer);

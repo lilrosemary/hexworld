@@ -18,6 +18,13 @@ const DEFAULT_RADIUS := 0.5
 
 const DEFAULT_HEIGHT := 0.25
 
+## Largest number of levels a single tile side can reach down, see
+## [method encode_custom_data].
+const MAX_SIDE_DROP := 15
+
+## Material the tile mesh is drawn with.
+const TILE_MATERIAL := preload("res://addons/hexworld/tile_material.tres")
+
 ## Axial offsets of the six cardinal directions. Direction index `n` points at
 ## world angle `n * 60°` in the XZ plane.
 const DIRECTIONS: Array[Vector3i] = [
@@ -60,11 +67,7 @@ static func reload_settings() -> void:
 	tile_height = ProjectSettings.get_setting(SETTING_HEIGHT, DEFAULT_HEIGHT)
 	tile_inner_radius = tile_radius * sqrt(3) / 2
 	size_scale = tile_radius / DEFAULT_RADIUS
-	var mesh := (load("res://addons/hexworld/tile_meshes/floor_tile.tres") as CylinderMesh).duplicate() as CylinderMesh
-	mesh.top_radius = tile_radius
-	mesh.bottom_radius = tile_radius
-	mesh.height = tile_height
-	tile_mesh = mesh
+	tile_mesh = _generate_mesh()
 	var shape := ConvexPolygonShape3D.new()
 	var points: PackedVector3Array
 	for corner in range(6):
@@ -73,6 +76,20 @@ static func reload_settings() -> void:
 		points.append(Vector3(xz.x, -tile_height / 2., xz.y))
 	shape.points = points
 	tile_shape = shape
+
+
+## Multimesh custom data of a tile drawn by the tile shader. [param side_drops]
+## contains for each direction (see [constant DIRECTIONS]) the number of
+## levels its side reaches down (0 hides it). Two sides are packed into each
+## of the g, b, a channels, so the values stay exact even in half floats.
+static func encode_custom_data(material_layer: int, side_drops: Array[int]) -> Color:
+	assert(side_drops.size() == DIRECTIONS.size())
+	var packed: Array[int] = []
+	for pair in range(3):
+		var first := clampi(side_drops[pair * 2], 0, MAX_SIDE_DROP)
+		var second := clampi(side_drops[pair * 2 + 1], 0, MAX_SIDE_DROP)
+		packed.append(first | second << 4)
+	return Color(material_layer, packed[0], packed[1], packed[2])
 
 
 static func compute_key(pos: Vector3i) -> int:
@@ -129,6 +146,49 @@ static func offset_to_world(offset: Vector3i) -> Vector3:
 static func offset_to_direction_angle(offset: Vector3i) -> float:
 	var world := offset_to_world(offset)
 	return fposmod(Vector2(world.x, world.z).angle() / (PI / 3.), 6.)
+
+
+## Hexagonal prism one level high with the top cap and a separate quad for
+## each side, so the shader can move bottom edges of sides independently.
+## Side vertices store side index and 1 on bottom edge (0 on top) in UV2.
+static func _generate_mesh() -> Mesh:
+	var top := tile_height / 2.
+	var corners: Array[Vector3] = []
+	for corner in range(6):
+		var xz := Vector2.from_angle(PI / 6. + corner * PI / 3.) * tile_radius
+		corners.append(Vector3(xz.x, top, xz.y))
+	var down := Vector3(0, tile_height, 0)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	st.set_uv2(Vector2.ZERO)
+	for corner in range(6):
+		for vertex: Vector3 in [Vector3(0, top, 0), corners[corner], corners[(corner + 1) % 6]]:
+			st.set_uv(Vector2(vertex.x, vertex.z))
+			st.add_vertex(vertex)
+
+	# side n lies between corners n - 1 and n, seen from outside corner n is on
+	# the left. UVs match the former CylinderMesh: u goes once around against
+	# the direction order, v goes 0 to 0.5 per level.
+	for side in range(6):
+		var left := corners[side]
+		var right := corners[(side + 5) % 6]
+		var u_left := posmod(1 - side, 6) / 6.
+		var u_right := u_left + 1. / 6.
+		st.set_normal(direction_to_world(side))
+		var quad: Array[Array] = [
+			[left, Vector2(u_left, 0), 0.], [right, Vector2(u_right, 0), 0.], [right - down, Vector2(u_right, 0.5), 1.],
+			[left, Vector2(u_left, 0), 0.], [right - down, Vector2(u_right, 0.5), 1.], [left - down, Vector2(u_left, 0.5), 1.],
+		]
+		for vertex in quad:
+			st.set_uv(vertex[1] as Vector2)
+			st.set_uv2(Vector2(side, vertex[2] as float))
+			st.add_vertex(vertex[0] as Vector3)
+
+	st.set_material(TILE_MATERIAL)
+	st.generate_tangents()
+	return st.commit()
 
 
 ############## static end

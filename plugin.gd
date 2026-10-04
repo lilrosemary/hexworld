@@ -264,9 +264,10 @@ func _preview_tiles(tiles: Array[HexworldTile]) -> void:
 	var multi := _preview_instance.multimesh
 	multi.instance_count = tiles.size()
 	var layer := _editor.hexworld.get_material_layer(_editor.get_effective_material())
+	var custom_data := HexworldTile.encode_custom_data(layer, [1, 1, 1, 1, 1, 1])
 	for idx in range(tiles.size()):
 		multi.set_instance_transform(idx, tiles[idx].get_transform())
-		multi.set_instance_custom_data(idx, Color(layer, 0, 0, 0))
+		multi.set_instance_custom_data(idx, custom_data)
 	_preview_instance.visible = not tiles.is_empty()
 
 

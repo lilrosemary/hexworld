@@ -1,13 +1,11 @@
-[gd_scene load_steps=4 format=3 uid="uid://t2l1htyh2gdn"]
+[gd_scene load_steps=3 format=3 uid="uid://t2l1htyh2gdn"]
 
-[ext_resource type="CylinderMesh" uid="uid://dc1o0pr21uysa" path="res://addons/hexworld/tile_meshes/floor_tile.tres" id="1_c1ngg"]
 [ext_resource type="Script" uid="uid://d2wqpwg4oxeec" path="res://addons/hexworld/hexworld.gd" id="1_shjjf"]
 
 [sub_resource type="MultiMesh" id="MultiMesh_c1ngg"]
 transform_format = 1
 use_colors = true
 use_custom_data = true
-mesh = ExtResource("1_c1ngg")
 
 [node name="Hexworld" type="Node3D" unique_id=2111626379]
 script = ExtResource("1_shjjf")

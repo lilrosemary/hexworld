@@ -2,9 +2,9 @@
 class_name Hexworld
 extends Node3D
 
-## Y scale of the tile mesh for tiles whose sides are all hidden by
-## neighbours. Not zero, so the transform stays invertible for the shader.
-const FLAT_TILE_SCALE := 0.001
+## Number of levels the sides of tiles reach down at the edge of the world,
+## where there is no neighbour.
+const EDGE_SIDE_DROP := 1
 
 
 static func vec3_to_direction(vec3: Vector3) -> int:
@@ -220,7 +220,7 @@ func get_material_layer(material_name: StringName) -> int:
 ## of the hexworld (e.g. previews) with the same textures.
 func get_floor_material() -> ShaderMaterial:
 	if not _floor_material:
-		_floor_material = HexworldTile.tile_mesh.surface_get_material(0).duplicate() as ShaderMaterial
+		_floor_material = HexworldTile.TILE_MATERIAL.duplicate() as ShaderMaterial
 	return _floor_material
 
 
@@ -322,31 +322,26 @@ func _update_floor() -> void:
 	_update_materials(valid_tiles)
 
 	_floor_multi.instance_count = valid_tiles.size()
+	var mesh_bounds := HexworldTile.tile_mesh.get_aabb()
+	var bounds := AABB()
 	for idx in range(valid_tiles.size()):
 		var tile := valid_tiles[idx] as HexworldTile
+		# each side reaches down only to its neighbour, hidden sides collapse
+		# in the shader
+		var side_drops: Array[int] = []
+		for direction in range(HexworldTile.DIRECTIONS.size()):
+			var neighbour := get_tile_in_direction(tile, direction)
+			side_drops.append(tile.coordinate.y - neighbour.coordinate.y if neighbour else EDGE_SIDE_DROP)
 		_floor_multi.set_instance_color(idx, tile.color)
-		_floor_multi.set_instance_custom_data(idx, Color(get_material_layer(tile.material), 0, 0, 0))
-		var heights := [
-			get_tile_in_direction(tile, 0),
-			get_tile_in_direction(tile, 1),
-			get_tile_in_direction(tile, 2),
-			get_tile_in_direction(tile, 3),
-			get_tile_in_direction(tile, 4),
-			get_tile_in_direction(tile, 5),
-		].filter(func (v: HexworldTile) -> bool: return v != null).map(func (v: HexworldTile) -> int: return v.coordinate.y)
+		_floor_multi.set_instance_custom_data(idx, HexworldTile.encode_custom_data(get_material_layer(tile.material), side_drops))
 		var transf := tile.get_transform()
-		if heights.size() == HexworldTile.DIRECTIONS.size() and heights.min() >= tile.coordinate.y:
-			# all sides are hidden by neighbours, flatten the tile into its top
-			# cap so the sides don't get rendered
-			transf = transf.scaled_local(Vector3(1, FLAT_TILE_SCALE, 1))
-			transf = transf.translated(Vector3(0, (1. - FLAT_TILE_SCALE) * HexworldTile.tile_height / 2., 0))
-		elif heights.size() > 0:
-			var lowest_y := heights.min() as int
-			var height_mul := tile.coordinate.y - lowest_y
-			var scale_y := maxf(1, height_mul)
-			transf = transf.scaled_local(Vector3(1, scale_y, 1))
-			transf = transf.translated(Vector3(0, maxf(0, height_mul - 1) * -HexworldTile.tile_height / 2., 0))
 		_floor_multi.set_instance_transform(idx, transf)
+		var deepest := clampi(side_drops.max() as int, 1, HexworldTile.MAX_SIDE_DROP)
+		var tile_bounds := mesh_bounds.expand(mesh_bounds.position - Vector3(0, (deepest - 1) * HexworldTile.tile_height, 0))
+		tile_bounds.position += transf.origin
+		bounds = tile_bounds if idx == 0 else bounds.merge(tile_bounds)
+	# sides are moved down in the shader, outside of the mesh's AABB
+	_floor_multi.custom_aabb = bounds
 
 	_update_colliders()
 	_tile_changed = false
