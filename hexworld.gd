@@ -56,6 +56,65 @@ var tiles: Array[HexworldTile]:
 		default_material = v
 		force_update()
 
+@export_group("See-through")
+
+## Radius of the circle in which tiles covering [member see_through_origin]
+## fade out, in world units measured at the origin's depth. 0 disables it.
+@export_range(0., 5., 0.05, "or_greater") var see_through_radius: float = 0.9:
+	set(v):
+		see_through_radius = v
+		_update_see_through_params()
+
+## Height of the circle's center above [member see_through_origin] in world
+## units, e.g. the middle of the player's body.
+@export_range(0., 2., 0.05, "or_greater") var see_through_center_height: float = 0.4:
+	set(v):
+		see_through_center_height = v
+		_update_see_through_params()
+
+## Minimal height of a tile's top above [member see_through_origin] in world
+## units for the tile to fade out, so low steps stay solid. Default is two
+## levels of the default tile height.
+@export_range(0., 2., 0.05, "or_greater") var see_through_min_height: float = 0.5:
+	set(v):
+		see_through_min_height = v
+		_update_see_through_params()
+
+## Distance in world units a tile's center has to be in front of
+## [member see_through_origin] (towards the camera, on the ground plane) to
+## fade out fully. Tiles beside or behind the origin don't fade, the ones in
+## between fade partially.
+@export_range(0.05, 3., 0.05, "or_greater") var see_through_front_distance: float = 0.75:
+	set(v):
+		see_through_front_distance = v
+		_update_see_through_params()
+
+## Opacity of the covering tiles in the center of the see-through circle.
+@export_range(0., 1., 0.01) var see_through_opacity: float = 0.2:
+	set(v):
+		see_through_opacity = v
+		_update_see_through_params()
+
+## Size of the see-through noise blobs in texture texels.
+@export_range(0.5, 16., 0.5) var see_through_grain: float = 4.:
+	set(v):
+		see_through_grain = v
+		_update_see_through_params()
+
+@export_group("")
+
+## Floor point (e.g. under the player) that tiles shouldn't hide. Tiles higher
+## than it and in front of it (towards the camera) fade out within
+## [member see_through_radius] around it on screen, see
+## [member see_through_center_height]. Disabled until set.
+var see_through_origin: Vector3:
+	set(v):
+		see_through_origin = v
+		_see_through_active = true
+		_update_see_through_params()
+
+var _see_through_active: bool = false
+
 ## Stored refernce to the multimesh used by floor instance. Populated when node
 ## enters tree.
 var _floor_multi: MultiMesh
@@ -235,6 +294,20 @@ func _update_floor_instance_params() -> void:
 	if floor_multi_instance:
 		floor_multi_instance.material_override = get_floor_material()
 		floor_multi_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
+		floor_multi_instance.set_instance_shader_parameter(&"tile_height", HexworldTile.tile_height)
+	_update_see_through_params()
+
+
+func _update_see_through_params() -> void:
+	var mat := get_floor_material()
+	mat.set_shader_parameter(&"see_through_enabled", _see_through_active and see_through_radius > 0.)
+	mat.set_shader_parameter(&"see_through_origin", see_through_origin)
+	mat.set_shader_parameter(&"see_through_radius", see_through_radius)
+	mat.set_shader_parameter(&"see_through_center_height", see_through_center_height)
+	mat.set_shader_parameter(&"see_through_min_height", see_through_min_height)
+	mat.set_shader_parameter(&"see_through_front_distance", see_through_front_distance)
+	mat.set_shader_parameter(&"see_through_opacity", see_through_opacity)
+	mat.set_shader_parameter(&"see_through_grain", see_through_grain)
 
 
 func _update_floor() -> void:

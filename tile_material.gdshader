@@ -21,6 +21,10 @@ varying vec3 v_normal;
 varying float scale_y;
 varying vec2 v_vertex;
 varying float size_scale;
+// World height of the tile's top face.
+varying flat float tile_top;
+// World x, z of the tile's center.
+varying flat vec2 tile_center;
 // Texture array layer of the tile's material, taken from INSTANCE_CUSTOM.r.
 // The remaining custom channels are free (e.g. for neighbour materials).
 varying flat int material_layer;
@@ -33,6 +37,32 @@ uniform vec3 uv1_offset;
 // tile shading is computed relative to the tile size of 0.5 and disabled for
 // small tiles.
 instance uniform float tile_radius = 0.5;
+// Height of the tile mesh in world units (before scaling), set by Hexworld.
+instance uniform float tile_height = 0.25;
+
+// See-through circle, set by Hexworld. Fragments higher than
+// see_through_origin (a floor point, e.g. under the player) and within
+// see_through_radius on screen from the point see_through_center_height above
+// it fade out, if their tile's top is at least see_through_min_height above
+// the origin and the tile is in front of it (towards the camera). The effect
+// grows with the distance in front up to see_through_front_distance.
+uniform bool see_through_enabled = false;
+uniform vec3 see_through_origin;
+// In world units measured at the origin's depth.
+uniform float see_through_radius = 0.9;
+uniform float see_through_center_height = 0.4;
+uniform float see_through_min_height = 0.5;
+uniform float see_through_front_distance = 0.75;
+// Opacity in the center of the circle.
+uniform float see_through_opacity = 0.2;
+// Size of the see-through noise blobs in texture texels.
+uniform float see_through_grain = 4.;
+// Part of the radius over which tiles fade in at the circle edge.
+const float SEE_THROUGH_EDGE = 0.35;
+// Fragments up to this height above the origin are its floor, not covering.
+const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
+// Stretch of the summed noise, which otherwise clusters around 0.5.
+const float SEE_THROUGH_NOISE_CONTRAST = 2.2;
 
 void vertex() {
 	vec3 normal = MODEL_NORMAL_MATRIX * NORMAL;
@@ -51,9 +81,37 @@ void vertex() {
 	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);
 
 	material_layer = int(round(INSTANCE_CUSTOM.r));
+	tile_top = (MODEL_MATRIX * vec4(0., tile_height / 2., 0., 1.)).y;
+	tile_center = MODEL_MATRIX[3].xz;
 	size_scale = tile_radius / 0.5;
 	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
 	v_vertex = VERTEX.xz / size_scale;
+}
+
+// Hash without sine, stable for large inputs (Dave Hoskins).
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+// Smoothly interpolated hash12 lattice, in 0..1.
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3. - 2. * f);
+	float a = hash12(i);
+	float b = hash12(i + vec2(1., 0.));
+	float c = hash12(i + vec2(0., 1.));
+	float d = hash12(i + vec2(1., 1.));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Two octaves of value noise stretched back to roughly 0..1, so thresholding
+// it against opacity covers about the expected share of the surface.
+float see_through_noise(vec2 p) {
+	float n = value_noise(p) * 0.65 + value_noise(p * 2.13 + vec2(17.3, 5.1)) * 0.35;
+	return clamp((n - 0.5) * SEE_THROUGH_NOISE_CONTRAST + 0.5, 0., 1.);
 }
 
 // Vibe-coded, ngl
@@ -96,4 +154,35 @@ void fragment() {
 	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * top_border);
 	// this is absolutely ridiculous
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.75, 0.75, 0.75), tile_shading * pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
+
+	// dither away tiles covering the see-through origin, not in shadow pass
+	// so the shadows stay whole.
+	if (see_through_enabled && !IN_SHADOW_PASS) {
+		vec3 world_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.)).xyz;
+		// camera's z axis points back towards the camera, distance of the tile
+		// in front of the origin is measured along it on the ground plane
+		vec2 to_camera = normalize(INV_VIEW_MATRIX[2].xz);
+		float in_front = dot(tile_center - see_through_origin.xz, to_camera);
+		float front_fade = smoothstep(0., see_through_front_distance, in_front);
+		bool high_enough = tile_top - see_through_origin.y > see_through_min_height - SEE_THROUGH_FLOOR_MARGIN;
+		if (high_enough && front_fade > 0. && world_pos.y > see_through_origin.y + SEE_THROUGH_FLOOR_MARGIN) {
+			vec4 frag_clip = PROJECTION_MATRIX * vec4(VERTEX, 1.);
+			vec3 center = see_through_origin + vec3(0., see_through_center_height, 0.);
+			vec4 center_clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center, 1.);
+			// screen offset converted to world units at the center's depth,
+			// works for both orthogonal and perspective projection
+			vec2 ndc_offset = frag_clip.xy / frag_clip.w - center_clip.xy / center_clip.w;
+			vec2 offset = ndc_offset * center_clip.w / vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]);
+			float fade = 1. - smoothstep(see_through_radius * (1. - SEE_THROUGH_EDGE), see_through_radius, length(offset));
+			float opacity = mix(1., see_through_opacity, fade * front_fade);
+			// noise in texture texels so it stays stuck to the tile, sides get
+			// a different noise space than top
+			bool top = v_normal.y > 0.5;
+			vec2 texels = vec2(top ? textureSize(texture_albedo, 0).xy : textureSize(texture_side_albedo, 0).xy);
+			vec2 grain_pos = (top ? top_uv : side_uv) * texels / see_through_grain;
+			if (opacity < 1. && see_through_noise(grain_pos + (top ? vec2(0.) : vec2(1000.))) >= opacity) {
+				discard;
+			}
+		}
+	}
 }
