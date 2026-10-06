@@ -139,6 +139,10 @@ var _tile_bodies: Dictionary[int, RID] = {}
 ## Tiles indexed by their physics body, see find_collision_tile
 var _body_tiles: Dictionary[RID, HexworldTile] = {}
 
+## Height levels of tiles, used by [method find_ray_tiles]. May contain levels
+## no tile has anymore until the next reindex.
+var _heights: Dictionary[int, bool] = {}
+
 
 func _process(_delta: float) -> void:
 	_update_floor()
@@ -161,6 +165,7 @@ func add_tile(tile: HexworldTile) -> void:
 	if not index.has(tile.key):
 		tiles.append(tile)
 		index[tile.key] = tile
+		_heights[tile.height] = true
 	force_update()
 
 
@@ -181,6 +186,32 @@ func find_height(coord: Vector3i) -> int:
 		return hextile.height
 	else:
 		return 1000
+
+
+## All tiles whose top is crossed by the ray (in global space) from
+## [param origin] in [param direction], including tiles hidden behind other
+## tiles, sorted from the nearest to the origin. Doesn't use physics, so it
+## can be used to pick tiles covered by walls.
+func find_ray_tiles(origin: Vector3, direction: Vector3) -> Array[HexworldTile]:
+	var to_local := global_transform.affine_inverse() if is_inside_tree() else Transform3D()
+	var local_origin := to_local * origin
+	var local_direction := to_local.basis * direction
+	var hits: Array[HexworldTile] = []
+	var distances: Dictionary[HexworldTile, float] = {}
+	if is_zero_approx(local_direction.y):
+		return hits
+	for level in _heights:
+		var top := (level + 0.5) * HexworldTile.tile_height
+		var distance := (top - local_origin.y) / local_direction.y
+		if distance < 0:
+			continue
+		var point := local_origin + local_direction * distance
+		var tile := find_tile(HexworldTile.world_to_offset(point))
+		if tile and tile.height == level:
+			hits.append(tile)
+			distances[tile] = distance
+	hits.sort_custom(func (a: HexworldTile, b: HexworldTile) -> bool: return distances[a] < distances[b])
+	return hits
 
 
 ## Find all existing tiles within given distance from center. If
@@ -471,9 +502,11 @@ func _update_collider_transforms() -> void:
 ## Rebuild the coordinate index from current tiles
 func _reindex() -> void:
 	index.clear()
+	_heights.clear()
 	for tile in tiles:
 		if tile:
 			index[tile.key] = tile
+			_heights[tile.height] = true
 
 
 func _serialize_tiles() -> String:

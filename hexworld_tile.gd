@@ -177,6 +177,26 @@ static func offset_to_world(offset: Vector3i) -> Vector3:
 	return Vector3(xz.x, 0, xz.y)
 
 
+## Inverse of [method offset_to_world]: axial offset of the tile whose
+## hexagon contains given world space XZ offset (height is ignored, y of the
+## result is 0).
+static func world_to_offset(world: Vector3) -> Vector3i:
+	var z := world.z / (tile_inner_radius * sqrt(3))
+	var x := (world.x - z * tile_inner_radius) / (tile_inner_radius * 2)
+	var y := -x - z
+	var rx := roundf(x)
+	var rz := roundf(z)
+	var ry := roundf(y)
+	# fix the coordinate with the largest rounding error so they sum up to 0
+	var dx := absf(rx - x)
+	var dz := absf(rz - z)
+	if dx > dz and dx > absf(ry - y):
+		rx = -ry - rz
+	elif dz > absf(ry - y):
+		rz = -rx - ry
+	return Vector3i(int(rx), 0, int(rz))
+
+
 ## Angle of given axial offset expressed in fractional cardinal directions
 ## (0 - 6, e.g. 0.5 is exactly between direction 0 and 1).
 static func offset_to_direction_angle(offset: Vector3i) -> float:
