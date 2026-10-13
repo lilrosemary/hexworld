@@ -193,9 +193,9 @@ func find_height(coord: Vector3i) -> int:
 ## tiles, sorted from the nearest to the origin. Doesn't use physics, so it
 ## can be used to pick tiles covered by walls.
 func find_ray_tiles(origin: Vector3, direction: Vector3) -> Array[HexworldTile]:
-	var to_local := global_transform.affine_inverse() if is_inside_tree() else Transform3D()
-	var local_origin := to_local * origin
-	var local_direction := to_local.basis * direction
+	var to_local_transform := global_transform.affine_inverse() if is_inside_tree() else Transform3D()
+	var local_origin := to_local_transform * origin
+	var local_direction := to_local_transform.basis * direction
 	var hits: Array[HexworldTile] = []
 	var distances: Dictionary[HexworldTile, float] = {}
 	if is_zero_approx(local_direction.y):
