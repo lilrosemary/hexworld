@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_toon, specular_toon;
 stencil_mode write, compare_always, 1;
 
+#include "res://addons/hexworld/hexworld_height_map.gdshaderinc"
+
 const float COS_30 = cos(radians(30.));
 // Bit of INSTANCE_CUSTOM.r marking a tile with linear transition, see
 // HexworldTile.TRANSITION_FLAG.
@@ -31,8 +33,6 @@ varying vec2 v_vertex;
 varying float size_scale;
 // World height of the tile's top face.
 varying flat float tile_top;
-// World x, z of the tile's center.
-varying flat vec2 tile_center;
 // Texture array layer of the tile's material, taken from INSTANCE_CUSTOM.r.
 // INSTANCE_CUSTOM.gba contain side drops, see side_drop().
 varying flat int material_layer;
@@ -59,15 +59,14 @@ instance uniform float tile_height = 0.25;
 // see_through_origin (a floor point, e.g. under the player) and within
 // see_through_radius on screen from the point see_through_center_height above
 // it fade out, if their tile's top is at least see_through_min_height above
-// the origin and the tile is in front of it (towards the camera). The effect
-// grows with the distance in front up to see_through_front_distance.
+// the origin. Tiles behind the origin fade too, so the effect doesn't jump
+// as tiles pass beside it.
 uniform bool see_through_enabled = false;
 uniform vec3 see_through_origin;
 // In world units measured at the origin's depth.
 uniform float see_through_radius = 0.9;
 uniform float see_through_center_height = 0.4;
 uniform float see_through_min_height = 0.5;
-uniform float see_through_front_distance = 0.75;
 // Opacity in the center of the circle.
 uniform float see_through_opacity = 0.2;
 // Size of the see-through noise blobs in texture texels.
@@ -85,6 +84,13 @@ const float SEE_THROUGH_EDGE = 0.35;
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
 // Stretch of the summed blob noise, which otherwise clusters around 0.5.
 const float BLOB_NOISE_CONTRAST = 2.2;
+// Most steps following the camera ray behind a see-through fragment, see
+// reveals_surface().
+const int SEE_THROUGH_MAX_STEPS = 48;
+
+// World space to the Hexworld's local space (the height map's), set by
+// Hexworld.
+uniform mat4 world_to_hexworld;
 
 // Number of levels the side reaches down from the tile's top, 0 means hidden.
 // Packed by HexworldTile.encode_custom_data, two sides per channel.
@@ -146,7 +152,6 @@ void vertex() {
 		}
 	}
 	tile_top = (MODEL_MATRIX * vec4(0., tile_height / 2., 0., 1.)).y;
-	tile_center = MODEL_MATRIX[3].xz;
 	size_scale = tile_radius / 0.5;
 	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
 	v_vertex = VERTEX.xz / size_scale;
@@ -186,6 +191,47 @@ float is_inside_hexagon(vec2 p, float r) {
 	float h = r * COS_30;
 	return float(p.x <= h && slantedCheck <= h);
 }
+
+// Whether the see-through may dither away a fragment at given height of the
+// tile with given top, all in Hexworld's local space. Mirrors the
+// conditions in fragment(), the circle is the same for all fragments of a
+// pixel.
+bool is_see_through_tile(float top, float height, vec3 origin) {
+	bool high_enough = top - origin.y > see_through_min_height - SEE_THROUGH_FLOOR_MARGIN;
+	return high_enough && height > origin.y + SEE_THROUGH_FLOOR_MARGIN;
+}
+
+
+// Whether the camera ray continuing behind a fragment reaches a surface that
+// stays drawn. Tiles are solid columns whose sides are drawn only where
+// exposed (and back faces are culled), so a ray continuing inside them,
+// through other see-through tiles, shows the void.
+bool reveals_surface(vec3 world_pos, vec3 view_dir) {
+	vec3 position = (world_to_hexworld * vec4(world_pos, 1.)).xyz;
+	vec3 direction = normalize((world_to_hexworld * vec4(view_dir, 0.)).xyz);
+	vec3 origin = (world_to_hexworld * vec4(see_through_origin, 1.)).xyz;
+	float inner_radius = tile_radius * COS_30;
+	// half of the inner radius horizontally per step
+	float step_length = inner_radius * 0.5 / max(length(direction.xz), 0.1);
+	// the ray starts in the fragment's own tile
+	bool in_solid = true;
+	for (int i = 1; i <= SEE_THROUGH_MAX_STEPS; i++) {
+		vec3 point = position + direction * step_length * float(i);
+		ivec2 axial = hex_point_to_axial(point.xz, inner_radius);
+		float top = (hex_tile_level(axial) + 0.5) * tile_height;
+		if (point.y >= top) {
+			in_solid = false;
+		} else if (is_see_through_tile(top, point.y, origin)) {
+			// its surface is dithered away as well
+			in_solid = true;
+		} else {
+			// a drawn surface is hit only from outside of the tiles
+			return !in_solid;
+		}
+	}
+	return false;
+}
+
 
 void fragment() {
 	// UV.x goes once around the tile, so the side texture is scaled by the
@@ -234,13 +280,8 @@ void fragment() {
 	// so the shadows stay whole.
 	if (see_through_enabled && !IN_SHADOW_PASS) {
 		vec3 world_pos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.)).xyz;
-		// camera's z axis points back towards the camera, distance of the tile
-		// in front of the origin is measured along it on the ground plane
-		vec2 to_camera = normalize(INV_VIEW_MATRIX[2].xz);
-		float in_front = dot(tile_center - see_through_origin.xz, to_camera);
-		float front_fade = smoothstep(0., see_through_front_distance, in_front);
 		bool high_enough = tile_top - see_through_origin.y > see_through_min_height - SEE_THROUGH_FLOOR_MARGIN;
-		if (high_enough && front_fade > 0. && world_pos.y > see_through_origin.y + SEE_THROUGH_FLOOR_MARGIN) {
+		if (high_enough && world_pos.y > see_through_origin.y + SEE_THROUGH_FLOOR_MARGIN) {
 			vec4 frag_clip = PROJECTION_MATRIX * vec4(VERTEX, 1.);
 			vec3 center = see_through_origin + vec3(0., see_through_center_height, 0.);
 			vec4 center_clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center, 1.);
@@ -249,14 +290,18 @@ void fragment() {
 			vec2 ndc_offset = frag_clip.xy / frag_clip.w - center_clip.xy / center_clip.w;
 			vec2 offset = ndc_offset * center_clip.w / vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]);
 			float fade = 1. - smoothstep(see_through_radius * (1. - SEE_THROUGH_EDGE), see_through_radius, length(offset));
-			float opacity = mix(1., see_through_opacity, fade * front_fade);
+			float opacity = mix(1., see_through_opacity, fade);
 			// noise in texture texels so it stays stuck to the tile, sides get
 			// a different noise space than top
 			bool top = v_normal.y > 0.5;
 			vec2 texels = vec2(top ? textureSize(texture_albedo, 0).xy : textureSize(texture_side_albedo, 0).xy);
 			vec2 grain_pos = (top ? top_uv : side_uv) * texels / see_through_grain;
 			if (opacity < 1. && blob_noise(grain_pos + (top ? vec2(0.) : vec2(1000.))) >= opacity) {
-				discard;
+				// orthogonal projection has the same direction for all pixels
+				vec3 view_dir = PROJECTION_MATRIX[3][3] == 1. ? -INV_VIEW_MATRIX[2].xyz : normalize(world_pos - INV_VIEW_MATRIX[3].xyz);
+				if (reveals_surface(world_pos, view_dir)) {
+					discard;
+				}
 			}
 		}
 	}

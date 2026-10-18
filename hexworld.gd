@@ -6,6 +6,10 @@ extends Node3D
 ## where there is no neighbour.
 const EDGE_SIDE_DROP := 1
 
+## Level stored in the height map where there is no tile, see
+## [method get_height_map].
+const NO_TILE_LEVEL := -1000000.
+
 
 static func vec3_to_direction(vec3: Vector3) -> int:
 	return vec2_to_direction(Utils.Vector.xz(vec3))
@@ -84,15 +88,6 @@ var tiles: Array[HexworldTile]:
 		see_through_min_height = v
 		_update_see_through_params()
 
-## Distance in world units a tile's center has to be in front of
-## [member see_through_origin] (towards the camera, on the ground plane) to
-## fade out fully. Tiles beside or behind the origin don't fade, the ones in
-## between fade partially.
-@export_range(0.05, 3., 0.05, "or_greater") var see_through_front_distance: float = 0.75:
-	set(v):
-		see_through_front_distance = v
-		_update_see_through_params()
-
 ## Opacity of the covering tiles in the center of the see-through circle.
 @export_range(0., 1., 0.01) var see_through_opacity: float = 0.2:
 	set(v):
@@ -108,8 +103,8 @@ var tiles: Array[HexworldTile]:
 @export_group("")
 
 ## Floor point (e.g. under the player) that tiles shouldn't hide. Tiles higher
-## than it and in front of it (towards the camera) fade out within
-## [member see_through_radius] around it on screen, see
+## than it fade out within [member see_through_radius] around it on screen,
+## where something else than the void inside tiles is behind them, see
 ## [member see_through_center_height]. Disabled until set.
 var see_through_origin: Vector3:
 	set(v):
@@ -143,9 +138,23 @@ var _tile_bodies: Dictionary[int, RID] = {}
 ## Tiles indexed by their physics body, see find_collision_tile
 var _body_tiles: Dictionary[RID, HexworldTile] = {}
 
+## Axial coordinate of the tile in texel (0, 0) of the height map, see
+## [method get_height_map].
+var height_map_offset: Vector2i
+
+var _height_map: ImageTexture
+
 ## Height levels of tiles, used by [method find_ray_tiles]. May contain levels
 ## no tile has anymore until the next reindex.
 var _heights: Dictionary[int, bool] = {}
+
+
+## Texture of tile levels for shaders (FORMAT_RF), texel (x, z) holds level
+## of tile at axial coordinate (x, z) + [member height_map_offset] or
+## [constant NO_TILE_LEVEL]. See [code]hexworld_height_map.gdshaderinc[/code].
+## Updated with tiles, see [signal tiles_updated].
+func get_height_map() -> ImageTexture:
+	return _height_map
 
 
 func _process(_delta: float) -> void:
@@ -327,6 +336,7 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSFORM_CHANGED:
 		_update_collider_transforms()
+		_update_see_through_params()
 
 
 func _clear_colliders() -> void:
@@ -370,9 +380,10 @@ func _update_see_through_params() -> void:
 	mat.set_shader_parameter(&"see_through_radius", see_through_radius)
 	mat.set_shader_parameter(&"see_through_center_height", see_through_center_height)
 	mat.set_shader_parameter(&"see_through_min_height", see_through_min_height)
-	mat.set_shader_parameter(&"see_through_front_distance", see_through_front_distance)
 	mat.set_shader_parameter(&"see_through_opacity", see_through_opacity)
 	mat.set_shader_parameter(&"see_through_grain", see_through_grain)
+	var world_to_local := global_transform.affine_inverse() if is_inside_tree() else Transform3D()
+	mat.set_shader_parameter(&"world_to_hexworld", world_to_local)
 
 
 func _update_floor() -> void:
@@ -384,6 +395,7 @@ func _update_floor() -> void:
 
 	# index first so get_tile_in_direction works
 	_reindex()
+	_update_height_map()
 	_update_materials(valid_tiles)
 
 	_floor_multi.instance_count = valid_tiles.size()
@@ -505,6 +517,30 @@ func _update_collider_transforms() -> void:
 
 
 ## Rebuild the coordinate index from current tiles
+func _update_height_map() -> void:
+	var lowest := Vector2i.ZERO
+	var highest := Vector2i.ZERO
+	var first := true
+	for tile: HexworldTile in index.values():
+		var xz := Vector2i(tile.coordinate.x, tile.coordinate.z)
+		lowest = xz if first else lowest.min(xz)
+		highest = xz if first else highest.max(xz)
+		first = false
+	var size := highest - lowest + Vector2i.ONE
+	var image := Image.create_empty(size.x, size.y, false, Image.FORMAT_RF)
+	image.fill(Color(NO_TILE_LEVEL, 0., 0.))
+	for tile: HexworldTile in index.values():
+		image.set_pixel(tile.coordinate.x - lowest.x, tile.coordinate.z - lowest.y, Color(tile.coordinate.y, 0., 0.))
+	if _height_map and Vector2i(_height_map.get_size()) == size:
+		_height_map.update(image)
+	else:
+		_height_map = ImageTexture.create_from_image(image)
+	height_map_offset = lowest
+	var mat := get_floor_material()
+	mat.set_shader_parameter(&"height_map", _height_map)
+	mat.set_shader_parameter(&"height_map_offset", height_map_offset)
+
+
 func _reindex() -> void:
 	index.clear()
 	_heights.clear()
