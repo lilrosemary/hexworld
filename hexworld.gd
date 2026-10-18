@@ -32,6 +32,10 @@ static func find_collision_tile(result: Dictionary) -> HexworldTile:
 
 ########## Static end
 
+## Emitted once the tiles were rebuilt after a change, [member index] is up to
+## date.
+signal tiles_updated()
+
 ## All tiles of the world. Not stored directly, see [member tile_data].
 var tiles: Array[HexworldTile]:
 	set(v):
@@ -409,6 +413,7 @@ func _update_floor() -> void:
 
 	_update_colliders()
 	_tile_changed = false
+	tiles_updated.emit()
 
 
 ## Share of each material layer at a corner where given tiles (null when
