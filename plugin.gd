@@ -21,6 +21,13 @@ const HIGHLIGHT_SCALE := Vector3(1.04, 1.2, 1.04)
 ## stay visible on the same tile
 const TRANSITION_MARK_SCALE := Vector3(1.02, 1.1, 1.02)
 
+## Distance of the hovered tile coordinate label from the viewport's bottom
+## left corner, in pixels at editor scale 1
+const COORDINATE_LABEL_MARGIN := Vector2(12., 12.)
+
+## Padding of the hovered tile coordinate label background
+const COORDINATE_LABEL_PADDING := Vector2(6., 3.)
+
 
 static func _prepare_preview_instance() -> MultiMeshInstance3D:
 	var multi := MultiMesh.new()
@@ -156,6 +163,7 @@ func _edit(object: Object) -> void:
 		remove_control_from_bottom_panel(_editor)
 		_editor.queue_free()
 		_editor = null
+	_set_hovered_tile(null)
 	if hexworld:
 		if not hexworld.has_node("PreviewTile"):
 			if is_instance_valid(_preview_instance):
@@ -212,6 +220,7 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 
 	var hexworld := _editor.hexworld
 	var current_tool := _editor.current_tool
+	_set_hovered_tile(_find_hovered_tile(camera, mouse.position, hexworld))
 	if current_tool == HexworldEditor.Tool.NONE:
 		_preview_tiles([])
 		_highlight_tiles([])
@@ -219,7 +228,6 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 		return AfterGUIInput.AFTER_GUI_INPUT_PASS
 	var after := AfterGUIInput.AFTER_GUI_INPUT_PASS
 
-	_hovered_tile = _find_hovered_tile(camera, mouse.position, hexworld)
 	_current_preview_tiles = []
 	if current_tool == HexworldEditor.Tool.ADD and not _hovered_tile:
 		_current_preview_tiles = _get_brush_new_tiles(hexworld, _find_empty_tile(camera, mouse.position, hexworld))
@@ -254,6 +262,32 @@ func _forward_3d_gui_input(camera: Camera3D, event: InputEvent) -> int:
 	_mark_transition_tiles(transition_tiles)
 
 	return after
+
+
+## Show coordinate of the hovered tile in the viewport's bottom left corner
+func _forward_3d_draw_over_viewport(viewport_control: Control) -> void:
+	if not _editor or not _hovered_tile:
+		return
+	var text := "%d, %d, %d" % [_hovered_tile.position.x, _hovered_tile.position.y, _hovered_tile.position.z]
+	var theme := EditorInterface.get_editor_theme()
+	var font := theme.get_font(&"main", &"EditorFonts")
+	var font_size := theme.get_font_size(&"main_size", &"EditorFonts")
+	var scale := EditorInterface.get_editor_scale()
+	var padding := COORDINATE_LABEL_PADDING * scale
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var box_size := text_size + padding * 2.
+	var box_position := Vector2(COORDINATE_LABEL_MARGIN.x * scale, viewport_control.size.y - COORDINATE_LABEL_MARGIN.y * scale - box_size.y)
+	viewport_control.draw_rect(Rect2(box_position, box_size), Color(0., 0., 0., 0.6))
+	var baseline := box_position + Vector2(padding.x, padding.y + font.get_ascent(font_size))
+	viewport_control.draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.WHITE)
+
+
+## Change hovered tile, redrawing the coordinate overlay when it moved
+func _set_hovered_tile(tile: HexworldTile) -> void:
+	var changed := (tile == null) != (_hovered_tile == null) or (tile and tile.position != _hovered_tile.position)
+	_hovered_tile = tile
+	if changed:
+		update_overlays()
 
 
 ## Apply current tool at the cursor position
