@@ -15,9 +15,11 @@ crate is in `rust/` (ignored by Godot through `rust/.gdignore`),
 2. Build the library: `cargo build` in `rust/` (the editor and debug
    exports load the debug build), `cargo build --release` for release
    exports. Other platforms need their Rust target (paths in
-   `hexworld.gdextension`), e.g. Android:
-   `cargo build --release --target aarch64-linux-android` with the NDK
-   linker configured.
+   `hexworld.gdextension`). Android: `build_android.sh` builds both
+   (arm64-v8a, Android 24+), after a one-time
+   `rustup target add aarch64-linux-android`, `cargo install cargo-ndk`
+   and with `ANDROID_NDK_HOME` set; rebuild before exporting whenever the
+   Rust code changed.
 3. Open the project. The extension and its editor plugin load by
    themselves (nothing to enable), the plugin registers the project
    settings:
