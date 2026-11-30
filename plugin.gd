@@ -104,6 +104,10 @@ var _action_started := false
 ## State of the hexworld.tiles when we started current batch of edit actions
 var _action_start_tiles: Array[HexworldTile]
 
+## Collision layer setting the colliders were built with, to rebuild them
+## when it changes.
+var _collision_layer: int
+
 func _init() -> void:
 	EditorInterface.get_selection().selection_changed.connect(func () -> void:
 		var nodes := EditorInterface.get_selection().get_top_selected_nodes()
@@ -119,6 +123,8 @@ func _enter_tree() -> void:
 	_register_setting(HexworldTile.SETTING_RADIUS, HexworldTile.DEFAULT_RADIUS)
 	_register_setting(HexworldTile.SETTING_HEIGHT, HexworldTile.DEFAULT_HEIGHT)
 	_register_setting(HexworldMaterial.SETTING_DIRECTORY, HexworldMaterial.DEFAULT_DIRECTORY, PROPERTY_HINT_DIR, "")
+	_register_setting(Hexworld.SETTING_COLLISION_LAYER, Hexworld.DEFAULT_COLLISION_LAYER, PROPERTY_HINT_LAYERS_3D_PHYSICS, "")
+	_collision_layer = Hexworld.get_collision_layer()
 	ProjectSettings.settings_changed.connect(_on_project_settings_changed)
 	var filesystem := EditorInterface.get_resource_filesystem()
 	filesystem.filesystem_changed.connect(_on_filesystem_changed)
@@ -199,7 +205,7 @@ func _process(_delta: float) -> void:
 	if _edited_object and _edited_object.is_inside_tree():
 		var ray_params := PhysicsRayQueryParameters3D.create(_edited_object.global_position + Vector3.UP * 50., _edited_object.global_position + Vector3.DOWN * 50.)
 		ray_params.collide_with_bodies = true
-		ray_params.collision_mask = Utils.get_collision_layer("HexworldEditor")
+		ray_params.collision_mask = Hexworld.get_collision_layer()
 		var ray_result := _edited_object.get_world_3d().direct_space_state.intersect_ray(ray_params)
 		var tile := Hexworld.find_collision_tile(ray_result)
 		if tile:
@@ -391,7 +397,7 @@ func _find_empty_tile(camera: Camera3D, mouse_pos: Vector2, _hexworld: Hexworld)
 	shape_q.collide_with_bodies = true
 	shape_q.shape = shape
 	shape_q.motion = camera_normal * CAST_DISTANCE
-	shape_q.collision_mask = Utils.get_collision_layer("HexworldEditor")
+	shape_q.collision_mask = Hexworld.get_collision_layer()
 	shape_q.transform = Transform3D().translated(origin)
 	var shape_result := space.cast_motion(shape_q)
 	if shape_result[1] != 1.0:
@@ -415,7 +421,7 @@ func _find_hovered_tile(camera: Camera3D, mouse_pos: Vector2, hexworld: Hexworld
 	var end := origin + camera_normal * CAST_DISTANCE
 	var query := PhysicsRayQueryParameters3D.create(origin, end)
 	query.collide_with_bodies = true
-	query.collision_mask = Utils.get_collision_layer("HexworldEditor")
+	query.collision_mask = Hexworld.get_collision_layer()
 	return Hexworld.find_collision_tile(space.intersect_ray(query))
 
 
@@ -463,6 +469,10 @@ func _on_resources_reimported(resources: PackedStringArray) -> void:
 func _on_project_settings_changed() -> void:
 	if HexworldMaterial.list_available(true) != _known_materials:
 		_reload_materials()
+	var collision_layer := Hexworld.get_collision_layer()
+	if collision_layer != _collision_layer:
+		_collision_layer = collision_layer
+		_rebuild_hexworlds()
 	var radius := HexworldTile.tile_radius
 	var height := HexworldTile.tile_height
 	HexworldTile.reload_settings()
@@ -474,6 +484,11 @@ func _on_project_settings_changed() -> void:
 	if is_instance_valid(_transition_mark_instance):
 		_transition_mark_instance.multimesh.mesh = HexworldTile.tile_mesh
 	_preview_instance.set_instance_shader_parameter(&"tile_radius", HexworldTile.tile_radius)
+	_rebuild_hexworlds()
+
+
+## Rebuild meshes and colliders of all hexworlds in the edited scene.
+func _rebuild_hexworlds() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	if root:
 		for hexworld: Hexworld in root.find_children("", "Hexworld"):

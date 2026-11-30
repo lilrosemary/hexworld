@@ -10,9 +10,22 @@ const EDGE_SIDE_DROP := 1
 ## [method get_height_map].
 const NO_TILE_LEVEL := -1000000.
 
+## Project setting with the physics layers (bitmask) of tile colliders, which
+## the editor plugin uses for picking tiles.
+const SETTING_COLLISION_LAYER := "hexworld/editor/collision_layer"
+
+## Physics layer 15.
+const DEFAULT_COLLISION_LAYER := 1 << 14
+
+
+## Physics layers (bitmask) of tile colliders, see
+## [constant SETTING_COLLISION_LAYER].
+static func get_collision_layer() -> int:
+	return ProjectSettings.get_setting(SETTING_COLLISION_LAYER, DEFAULT_COLLISION_LAYER)
+
 
 static func vec3_to_direction(vec3: Vector3) -> int:
-	return vec2_to_direction(Utils.Vector.xz(vec3))
+	return vec2_to_direction(Vector2(vec3.x, vec3.z))
 
 
 static func vec2_to_direction(vec2: Vector2) -> int:
@@ -489,7 +502,7 @@ func _update_colliders() -> void:
 		PhysicsServer3D.free_rid(_tile_bodies[key])
 		_tile_bodies.erase(key)
 
-	var layer := Utils.get_collision_layer("HexworldEditor")
+	var layer := get_collision_layer()
 	var space := get_world_3d().space
 	var shape := HexworldTile.tile_shape.get_rid()
 	_body_tiles.clear()
