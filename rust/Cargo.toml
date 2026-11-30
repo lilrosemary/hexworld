@@ -13,3 +13,14 @@ crate-type = ["cdylib"]
 # api-4-5: lowest Godot version the addon needs (ResourceLoader.list_directory,
 # stencil in the tile shader), runs in any newer Godot too
 godot = { version = "0.5.6", features = ["api-4-5", "register-docs"] }
+
+# The editor and debug exports load the dev build: unoptimized, calls from
+# GDScript into the extension are slower than GDScript itself (find_tile
+# 3x, pathfinding 2.5x), with dependencies optimized (gdext's FFI glue) and
+# own code at O1 they are within ~10% of a release build, own code still
+# rebuilds in about a second.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
