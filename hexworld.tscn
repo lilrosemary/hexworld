@@ -1,14 +1,11 @@
-[gd_scene load_steps=3 format=3 uid="uid://t2l1htyh2gdn"]
-
-[ext_resource type="Script" uid="uid://d2wqpwg4oxeec" path="res://addons/hexworld/hexworld.gd" id="1_shjjf"]
+[gd_scene load_steps=2 format=3 uid="uid://t2l1htyh2gdn"]
 
 [sub_resource type="MultiMesh" id="MultiMesh_c1ngg"]
 transform_format = 1
 use_colors = true
 use_custom_data = true
 
-[node name="Hexworld" type="Node3D" unique_id=2111626379]
-script = ExtResource("1_shjjf")
+[node name="Hexworld" type="Hexworld" unique_id=2111626379]
 
 [node name="FloorMultiMesh" type="MultiMeshInstance3D" parent="." unique_id=2045381898]
 multimesh = SubResource("MultiMesh_c1ngg")

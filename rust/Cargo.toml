@@ -1,0 +1,15 @@
+[package]
+name = "hexworld"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+description = "Hexworld Godot addon: hexagon 3D grid for building levels"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# api-4-5: lowest Godot version the addon needs (ResourceLoader.list_directory,
+# stencil in the tile shader), runs in any newer Godot too
+godot = { version = "0.5.6", features = ["api-4-5", "register-docs"] }
