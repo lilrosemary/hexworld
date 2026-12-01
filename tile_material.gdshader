@@ -84,9 +84,12 @@ const float SEE_THROUGH_EDGE = 0.35;
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
 // Stretch of the summed blob noise, which otherwise clusters around 0.5.
 const float BLOB_NOISE_CONTRAST = 2.2;
-// Most steps following the camera ray behind a see-through fragment, see
-// reveals_surface().
-const int SEE_THROUGH_MAX_STEPS = 48;
+// Steps following the camera ray behind a see-through fragment, see
+// reveals_surface(): at least the minimum, more when the ray needs them to
+// descend to the origin's floor (tall walls, small tiles, shallow camera), at
+// most the maximum.
+const int SEE_THROUGH_MIN_STEPS = 48;
+const int SEE_THROUGH_MAX_STEPS = 256;
 
 // World space to the Hexworld's local space (the height map's), set by
 // Hexworld.
@@ -213,9 +216,15 @@ bool reveals_surface(vec3 world_pos, vec3 view_dir) {
 	float inner_radius = tile_radius * COS_30;
 	// half of the inner radius horizontally per step
 	float step_length = inner_radius * 0.5 / max(length(direction.xz), 0.1);
+	// enough steps to get from the fragment down to the origin's floor, plus
+	// one tile to find the surface there
+	float drop = step_length * max(-direction.y, 0.001);
+	float descent = max(position.y - origin.y, 0.);
+	float needed = min(ceil(descent / drop) + 2., float(SEE_THROUGH_MAX_STEPS));
+	int steps = max(SEE_THROUGH_MIN_STEPS, int(needed));
 	// the ray starts in the fragment's own tile
 	bool in_solid = true;
-	for (int i = 1; i <= SEE_THROUGH_MAX_STEPS; i++) {
+	for (int i = 1; i <= steps; i++) {
 		vec3 point = position + direction * step_length * float(i);
 		ivec2 axial = hex_point_to_axial(point.xz, inner_radius);
 		float top = (hex_tile_level(axial) + 0.5) * tile_height;
