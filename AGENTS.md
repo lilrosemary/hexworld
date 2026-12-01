@@ -1,0 +1,91 @@
+# hexworld
+
+A Godot addon (Rust GDExtension, [gdext](https://github.com/godot-rust/gdext))
+for levels built of hexagonal tiles. Usage and settings are in `README.md`;
+this file is for working on the addon itself.
+
+## Where it's used
+
+This repository (`~/projects/hexworld`, local only, no remote yet) is the
+original. Projects include it as a git submodule at `addons/hexworld/`:
+
+- `~/projects/veilways` (`game/addons/hexworld`, Mobile renderer, Android).
+  Its gdUnit tests of the addon are in `game/test/addons/hexworld/`, the
+  `godot-editor` skill's `scenarios/hexworld.gd` tests every editor tool.
+- `~/projects/trap` (`game/godot/addons/hexworld`, Compatibility renderer,
+  browser). `rust/src/hexgrid.rs` there duplicates the axial math of
+  `tile.rs`, keep them in sync.
+
+A change usually starts in one of the projects' submodule checkouts:
+
+1. Change and commit inside the submodule (`game/addons/hexworld`, it's
+   on a detached HEAD), then `git push origin HEAD:master`. The origin is
+   this repository, it accepts pushes into its checked-out branch
+   (`receive.denyCurrentBranch updateInstead`) while its working tree is
+   clean.
+2. Commit the new submodule commit in the project
+   (`git add game/addons/hexworld`).
+3. Update the other project's submodule
+   (`git -C <addon dir> pull origin master`, then commit it there) and check
+   it still builds and runs, or tell the user it's behind.
+
+Git refuses to clone or fetch a submodule from a local path by itself:
+pass `-c protocol.file.allow=always` to `git submodule update` and
+`git clone --recurse-submodules` (the projects' scripts do).
+
+## Rules
+
+- Standalone: no code or files of any project, everything project
+  specific is a `hexworld/...` project setting registered by the plugin
+  (tile size, materials directory, `hexworld/editor/collision_layer` =
+  physics layers of the tile colliders the editor picks tiles with).
+- After Rust changes run `cargo clippy` and `cargo fmt` in `rust/`.
+- Android libraries (`rust/target/aarch64-linux-android/`) are built by
+  `build_android.sh`, rebuild before exporting whenever the Rust code
+  changed.
+- Commit messages: imperative subject, wrapped at 72 characters, a few
+  blunt bullet points instead of paragraphs.
+
+## Structure
+
+Classes are registered in Godot like built-in ones (`///` docs show in
+the editor help): `Hexworld` (`hexworld.rs`), `HexworldTile` (`tile.rs`),
+`HexworldMaterial` (`material.rs`), `HexworldNode` (`node.rs`) and the
+editor: `HexworldPlugin` (`plugin.rs`, an `EditorPlugin` gdext registers
+by itself, no `plugin.cfg`) with its bottom panel `HexworldEditor`
+(`editor_panel.rs`, root type of `hexworld_editor.tscn`). Only the
+shaders, `tile_material.tres` and the panel scene are Godot files.
+`hexworld.gdextension` is `reloadable`, so the editor picks up a rebuilt
+library.
+
+- Godot can't see Rust statics or non-int constants: tile size and grid
+  constants are static getters, `HexworldTile.get_direction(n)` /
+  `get_directions()` / `DIRECTION_COUNT` replace a `DIRECTIONS` array,
+  material slots are int constants `HexworldMaterial.SLOT_*`.
+- Rust code calling back into Godot from a `&mut self` method on its own
+  object (`add_child`, `emit_signal`, ...) goes through `self.base_mut()`,
+  so the callbacks may bind the object again.
+- Tile materials: one `Texture2DArray` per slot (a layer per material; at
+  runtime only used ones, in the editor all available), the layer is
+  passed via multimesh `INSTANCE_CUSTOM.r` (`INSTANCE_CUSTOM.gba` hold
+  side drops, see `HexworldTile.encode_custom_data`). Missing materials
+  are drawn magenta.
+- Transitions: a tile with `transition` set has its top dithered
+  (thresholded blob noise like the see-through, blob size by shader
+  uniform `transition_grain`, mixing only in the middle
+  `transition_width` part) between the two materials prevailing on its
+  corners. A corner takes the materials of the plain (non-transition)
+  tiles meeting there, or of the transition tiles when there are none, so
+  the blend is continuous across neighbouring transition tiles. Data is
+  packed into the multimesh instance color
+  (`Hexworld.get_transition_color`, `HexworldTile.encode_transition`), so
+  `tile.color` isn't drawn as a tint, it's only data (`navigable`).
+- `kra_to_material.py art/NAME.kra` exports Krita top-level groups
+  `Albedo`, `SideAlbedo`, `TopAlbedo` into material `NAME` in the
+  materials directory.
+- Compatibility renderer (checked 2026-11-30 in trap): no shader errors,
+  renders like Forward+ incl. transitions, toon shading, the stencil write
+  and the see-through raymarch; textures are plain RGBA8
+  `Texture2DArray`s, the height map R32F read with `texelFetch` (WebGL 2
+  supports both). Without a `WorldEnvironment` with ambient light shadowed
+  faces are black there.
