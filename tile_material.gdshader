@@ -72,6 +72,10 @@ uniform float see_through_min_height = 0.5;
 uniform float see_through_opacity = 0.2;
 // Outer part of the radius over which tiles fade in at the circle edge.
 uniform float see_through_edge = 0.35;
+// Opacity by distance from the center over the radius (0 to 1), baked from
+// a Curve, replaces see_through_opacity and see_through_edge when used.
+uniform sampler2D see_through_curve : filter_linear, repeat_disable;
+uniform bool use_see_through_curve = false;
 // Size of the see-through noise blobs in texture texels.
 uniform float see_through_grain = 4.;
 
@@ -196,6 +200,21 @@ float is_inside_hexagon(vec2 p, float r) {
 	return float(p.x <= h && slantedCheck <= h);
 }
 
+// Opacity at `distance` from the see-through circle's center, 1 outside.
+float see_through_opacity_at(float distance) {
+	if (distance >= see_through_radius) {
+		return 1.;
+	}
+	if (use_see_through_curve) {
+		// texel centers, so 0 and 1 hit the curve's ends
+		float x = distance / see_through_radius;
+		float width = float(textureSize(see_through_curve, 0).x);
+		return texture(see_through_curve, vec2((x * (width - 1.) + 0.5) / width, 0.5)).r;
+	}
+	float fade = 1. - smoothstep(see_through_radius * (1. - see_through_edge), see_through_radius, distance);
+	return mix(1., see_through_opacity, fade);
+}
+
 // Whether the see-through may dither away a fragment at given height of the
 // tile with given top, all in Hexworld's local space. Mirrors the
 // conditions in fragment(), the circle is the same for all fragments of a
@@ -300,8 +319,7 @@ void fragment() {
 			// works for both orthogonal and perspective projection
 			vec2 ndc_offset = frag_clip.xy / frag_clip.w - center_clip.xy / center_clip.w;
 			vec2 offset = ndc_offset * center_clip.w / vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]);
-			float fade = 1. - smoothstep(see_through_radius * (1. - see_through_edge), see_through_radius, length(offset));
-			float opacity = mix(1., see_through_opacity, fade);
+			float opacity = see_through_opacity_at(length(offset));
 			// noise in texture texels so it stays stuck to the tile, sides get
 			// a different noise space than top
 			bool top = v_normal.y > 0.5;

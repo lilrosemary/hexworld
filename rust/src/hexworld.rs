@@ -10,8 +10,8 @@ use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::notify::Node3DNotification;
 use godot::classes::physics_server_3d::{BodyMode, BodyState};
 use godot::classes::{
-    Engine, INode3D, Image, ImageTexture, MultiMesh, MultiMeshInstance3D, Node3D, PhysicsServer3D, ProjectSettings,
-    ShaderMaterial,
+    Curve, Engine, INode3D, Image, ImageTexture, MultiMesh, MultiMeshInstance3D, Node3D, PhysicsServer3D,
+    ProjectSettings, ShaderMaterial,
 };
 use godot::prelude::*;
 use godot::register::info::{PropertyHint, PropertyInfo};
@@ -133,6 +133,14 @@ pub struct Hexworld {
     #[init(val = 0.35)]
     see_through_edge: f64,
 
+    /// Opacity of covering tiles (y, 0 to 1) by their distance from the
+    /// circle's center as a part of [member see_through_radius] (x, 0 to 1).
+    /// Replaces [member see_through_opacity] and [member see_through_edge]
+    /// when set. Edits apply at once.
+    #[export]
+    #[var(set = set_see_through_curve)]
+    see_through_curve: Option<Gd<Curve>>,
+
     /// Size of the see-through noise blobs in texture texels.
     #[export(range = (0.5, 16., 0.5))]
     #[var(set = set_see_through_grain)]
@@ -152,6 +160,9 @@ pub struct Hexworld {
     height_map_offset: Vector2i,
 
     see_through_active: bool,
+
+    /// [member see_through_curve] baked for the shader.
+    see_through_curve_texture: Option<Gd<ImageTexture>>,
 
     /// Multimesh used by the floor instance, created when entering the tree.
     floor_multi: Option<Gd<MultiMesh>>,
@@ -288,6 +299,28 @@ impl Hexworld {
     #[func]
     fn set_see_through_edge(&mut self, value: f64) {
         self.see_through_edge = value;
+        self.update_see_through_params();
+    }
+
+    #[func]
+    fn set_see_through_curve(&mut self, curve: Option<Gd<Curve>>) {
+        let callable = self.to_gd().callable("update_see_through_curve");
+        if let Some(mut old) = self.see_through_curve.take()
+            && old.is_connected("changed", &callable)
+        {
+            old.disconnect("changed", &callable);
+        }
+        if let Some(mut curve) = curve.clone() {
+            curve.connect("changed", &callable);
+        }
+        self.see_through_curve = curve;
+        self.update_see_through_curve();
+    }
+
+    /// Bake [member see_through_curve] again, called when it changes.
+    #[func]
+    fn update_see_through_curve(&mut self) {
+        self.see_through_curve_texture = self.see_through_curve.as_ref().and_then(bake_see_through_curve);
         self.update_see_through_params();
     }
 
@@ -680,6 +713,11 @@ impl Hexworld {
             ("see_through_min_height", self.see_through_min_height.to_variant()),
             ("see_through_opacity", self.see_through_opacity.to_variant()),
             ("see_through_edge", self.see_through_edge.to_variant()),
+            (
+                "use_see_through_curve",
+                self.see_through_curve_texture.is_some().to_variant(),
+            ),
+            ("see_through_curve", self.see_through_curve_texture.to_variant()),
             ("see_through_grain", self.see_through_grain.to_variant()),
             ("world_to_hexworld", world_to_local.to_variant()),
             ("uv_scale", self.uv_scale.to_variant()),
@@ -984,4 +1022,26 @@ fn is_equal_approx(a: f64, b: f64) -> bool {
     }
     let tolerance = (a.abs() * 0.00001).max(0.00001);
     (a - b).abs() < tolerance
+}
+
+/// Width of the texture a see-through curve is baked into.
+const SEE_THROUGH_CURVE_WIDTH: usize = 256;
+
+/// `curve` sampled over 0..1 into a one row R8 texture (float textures
+/// can't be filtered on WebGL 2).
+fn bake_see_through_curve(curve: &Gd<Curve>) -> Option<Gd<ImageTexture>> {
+    let data: Vec<u8> = (0..SEE_THROUGH_CURVE_WIDTH)
+        .map(|i| {
+            let x = i as f32 / (SEE_THROUGH_CURVE_WIDTH - 1) as f32;
+            (curve.sample_baked(x).clamp(0., 1.) * 255.).round() as u8
+        })
+        .collect();
+    let image = Image::create_from_data(
+        SEE_THROUGH_CURVE_WIDTH as i32,
+        1,
+        false,
+        Format::R8,
+        &PackedByteArray::from(data.as_slice()),
+    )?;
+    ImageTexture::create_from_image(&image)
 }

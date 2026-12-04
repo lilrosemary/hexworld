@@ -17,6 +17,7 @@ shader_parameter/see_through_center_height = 0.4
 shader_parameter/see_through_min_height = 0.5
 shader_parameter/see_through_opacity = 0.2
 shader_parameter/see_through_edge = 0.35
+shader_parameter/use_see_through_curve = false
 shader_parameter/see_through_grain = 4.0
 shader_parameter/transition_grain = 2.0
 shader_parameter/transition_width = 0.7
