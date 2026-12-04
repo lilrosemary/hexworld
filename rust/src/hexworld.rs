@@ -125,6 +125,14 @@ pub struct Hexworld {
     #[init(val = 0.2)]
     see_through_opacity: f64,
 
+    /// Outer part of [member see_through_radius] over which tiles fade from
+    /// fully opaque to [member see_through_opacity] (dithered); inside it
+    /// they are at that opacity.
+    #[export(range = (0.01, 1., 0.01))]
+    #[var(set = set_see_through_edge)]
+    #[init(val = 0.35)]
+    see_through_edge: f64,
+
     /// Size of the see-through noise blobs in texture texels.
     #[export(range = (0.5, 16., 0.5))]
     #[var(set = set_see_through_grain)]
@@ -274,6 +282,12 @@ impl Hexworld {
     #[func]
     fn set_see_through_opacity(&mut self, value: f64) {
         self.see_through_opacity = value;
+        self.update_see_through_params();
+    }
+
+    #[func]
+    fn set_see_through_edge(&mut self, value: f64) {
+        self.see_through_edge = value;
         self.update_see_through_params();
     }
 
@@ -665,6 +679,7 @@ impl Hexworld {
             ("see_through_center_height", self.see_through_center_height.to_variant()),
             ("see_through_min_height", self.see_through_min_height.to_variant()),
             ("see_through_opacity", self.see_through_opacity.to_variant()),
+            ("see_through_edge", self.see_through_edge.to_variant()),
             ("see_through_grain", self.see_through_grain.to_variant()),
             ("world_to_hexworld", world_to_local.to_variant()),
             ("uv_scale", self.uv_scale.to_variant()),

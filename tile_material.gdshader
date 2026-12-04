@@ -70,6 +70,8 @@ uniform float see_through_center_height = 0.4;
 uniform float see_through_min_height = 0.5;
 // Opacity in the center of the circle.
 uniform float see_through_opacity = 0.2;
+// Outer part of the radius over which tiles fade in at the circle edge.
+uniform float see_through_edge = 0.35;
 // Size of the see-through noise blobs in texture texels.
 uniform float see_through_grain = 4.;
 
@@ -79,8 +81,6 @@ uniform float transition_grain : hint_range(0.5, 16., 0.5) = 2;
 // one of them. 1 mixes over the whole transition, 1/3 keeps the first third
 // fully the first material and the last third the second one.
 uniform float transition_width : hint_range(0.01, 1., 0.01) = 0.7;
-// Part of the radius over which tiles fade in at the circle edge.
-const float SEE_THROUGH_EDGE = 0.35;
 // Fragments up to this height above the origin are its floor, not covering.
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
 // Stretch of the summed blob noise, which otherwise clusters around 0.5.
@@ -300,7 +300,7 @@ void fragment() {
 			// works for both orthogonal and perspective projection
 			vec2 ndc_offset = frag_clip.xy / frag_clip.w - center_clip.xy / center_clip.w;
 			vec2 offset = ndc_offset * center_clip.w / vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]);
-			float fade = 1. - smoothstep(see_through_radius * (1. - SEE_THROUGH_EDGE), see_through_radius, length(offset));
+			float fade = 1. - smoothstep(see_through_radius * (1. - see_through_edge), see_through_radius, length(offset));
 			float opacity = mix(1., see_through_opacity, fade);
 			// noise in texture texels so it stays stuck to the tile, sides get
 			// a different noise space than top
