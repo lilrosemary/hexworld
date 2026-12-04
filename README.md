@@ -32,6 +32,10 @@ crate is in `rust/` (ignored by Godot through `rust/.gdignore`),
 | `hexworld/materials/directory` | directory of materials, each a directory with `albedo`, `side_albedo`, `top_albedo` and optional `normal`, `side_normal` images |
 | `hexworld/editor/collision_layer` | physics layers of the tile colliders the editor picks tiles with |
 
+Textures repeat once per world unit on tile tops and sides (texels per
+unit = texture size); `Hexworld.uv_scale` multiplies that, e.g. to match
+the texel size to sprites drawn at a given number of pixels per unit.
+
 `kra_to_material.py art/NAME.kra` exports a Krita file into material
 `NAME` of the materials directory.
 

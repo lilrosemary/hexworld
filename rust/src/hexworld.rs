@@ -87,6 +87,15 @@ pub struct Hexworld {
     #[init(val = StringName::from("grass"))]
     default_material: StringName,
 
+    /// Texture repetitions per world unit on tile tops and sides, so texels
+    /// per world unit = texture size x uv_scale (e.g. 2 for 32 px textures
+    /// next to sprites of 64 pixels per unit). The see-through and
+    /// transition grain are in texels, so they scale along.
+    #[export(range = (0.05, 16., 0.05, or_greater))]
+    #[var(set = set_uv_scale)]
+    #[init(val = 1.)]
+    uv_scale: f64,
+
     /// Radius of the circle in which tiles covering [member see_through_origin]
     /// fade out, in world units measured at the origin's depth. 0 disables it.
     #[export_group(name = "See-through")]
@@ -236,6 +245,12 @@ impl Hexworld {
     fn set_default_material(&mut self, material_name: StringName) {
         self.default_material = material_name;
         self.force_update();
+    }
+
+    #[func]
+    fn set_uv_scale(&mut self, value: f64) {
+        self.uv_scale = value;
+        self.update_see_through_params();
     }
 
     #[func]
@@ -635,6 +650,7 @@ impl Hexworld {
         self.update_see_through_params();
     }
 
+    /// Pass the see-through and texture mapping settings to the tile shader.
     fn update_see_through_params(&mut self) {
         let world_to_local = if self.base().is_inside_tree() {
             self.base().get_global_transform().affine_inverse()
@@ -651,6 +667,7 @@ impl Hexworld {
             ("see_through_opacity", self.see_through_opacity.to_variant()),
             ("see_through_grain", self.see_through_grain.to_variant()),
             ("world_to_hexworld", world_to_local.to_variant()),
+            ("uv_scale", self.uv_scale.to_variant()),
         ];
         let mut material = self.get_floor_material();
         for (name, value) in params {

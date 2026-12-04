@@ -44,7 +44,8 @@ varying flat int transition_layer_b;
 // Share of transition_layer_b on the top, interpolated from the corners.
 varying float transition_blend;
 
-uniform vec3 uv1_scale;
+// Texture repetitions per world unit, set by Hexworld (uv_scale).
+uniform float uv_scale = 1.;
 uniform vec3 uv1_offset;
 
 // Outer radius of the tile in world units, set by Hexworld. Textures are
@@ -156,7 +157,7 @@ void vertex() {
 	}
 	tile_top = (MODEL_MATRIX * vec4(0., tile_height / 2., 0., 1.)).y;
 	size_scale = tile_radius / 0.5;
-	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv1_scale + uv1_offset;
+	world_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * uv_scale + uv1_offset;
 	v_vertex = VERTEX.xz / size_scale;
 }
 
@@ -243,10 +244,11 @@ bool reveals_surface(vec3 world_pos, vec3 view_dir) {
 
 
 void fragment() {
-	// UV.x goes once around the tile, so the side texture is scaled by the
-	// tile perimeter to keep its density in world units, UV.y grows by 0.5 per
-	// level
-	vec2 side_uv = UV * vec2(size_scale, 1.) * vec2(3.06, 0.55);
+	// UV.x goes once around the tile and UV.y grows by 0.5 per level, so the
+	// side texture is scaled by the tile perimeter and level height to keep
+	// its density in world units (about 1 repetition per unit, slightly more
+	// vertically, times uv_scale)
+	vec2 side_uv = UV * vec2(size_scale * 3.06, tile_height / 0.25 * 0.55) * uv_scale;
 	vec2 top_uv = world_uv.xz;
 
 	float layer = float(material_layer);
