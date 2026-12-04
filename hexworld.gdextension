@@ -16,6 +16,8 @@ android.debug.arm64 = "res://addons/hexworld/rust/target/aarch64-linux-android/d
 android.release.arm64 = "res://addons/hexworld/rust/target/aarch64-linux-android/release/libhexworld.so"
 android.debug.x86_64 = "res://addons/hexworld/rust/target/x86_64-linux-android/debug/libhexworld.so"
 android.release.x86_64 = "res://addons/hexworld/rust/target/x86_64-linux-android/release/libhexworld.so"
+web.debug.wasm32 = "res://addons/hexworld/rust/target/wasm32-unknown-emscripten/debug/hexworld.wasm"
+web.release.wasm32 = "res://addons/hexworld/rust/target/wasm32-unknown-emscripten/release/hexworld.wasm"
 
 [icons]
 Hexworld = "res://addons/hexworld/icons/hexworld.svg"

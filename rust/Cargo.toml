@@ -10,9 +10,19 @@ description = "Hexworld Godot addon: hexagon 3D grid for building levels"
 crate-type = ["cdylib"]
 
 [dependencies]
+godot = { version = "0.5.6", features = ["register-docs"] }
+
 # api-4-5: lowest Godot version the addon needs (ResourceLoader.list_directory,
 # stencil in the tile shader), runs in any newer Godot too
-godot = { version = "0.5.6", features = ["api-4-5", "register-docs"] }
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+godot = { version = "0.5.6", features = ["api-4-5"] }
+
+# Web build: single-threaded wasm (export with Thread Support off). The
+# prebuilt api-4-x bindings are 64-bit only, wasm32 needs api-custom, which
+# dumps the API of GDRUST_GODOT_BIN (set in .cargo/config.toml), so the web
+# library needs that Godot version.
+[target.'cfg(target_family = "wasm")'.dependencies]
+godot = { version = "0.5.6", features = ["api-custom", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
 
 # The editor and debug exports load the dev build: unoptimized, calls from
 # GDScript into the extension are slower than GDScript itself (find_tile
