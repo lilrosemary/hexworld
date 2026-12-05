@@ -9,20 +9,24 @@ description = "Hexworld Godot addon: hexagon 3D grid for building levels"
 [lib]
 crate-type = ["cdylib"]
 
+# godot is pinned to 0.5.5 on every target (Cargo picks one 0.5.x per crate):
+# 0.5.6 doesn't compile for wasm32 (RustVariant asserts 8-byte alignment,
+# the opaque Variant is 4-byte aligned on 32-bit targets; still on gdext
+# master as of 2026-12-05).
 [dependencies]
-godot = { version = "0.5.6", features = ["register-docs"] }
+godot = { version = "=0.5.5", features = ["register-docs"] }
 
 # api-4-5: lowest Godot version the addon needs (ResourceLoader.list_directory,
 # stencil in the tile shader), runs in any newer Godot too
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-godot = { version = "0.5.6", features = ["api-4-5"] }
+godot = { version = "=0.5.5", features = ["api-4-5"] }
 
 # Web build: single-threaded wasm (export with Thread Support off). The
 # prebuilt api-4-x bindings are 64-bit only, wasm32 needs api-custom, which
 # dumps the API of GDRUST_GODOT_BIN (set in .cargo/config.toml), so the web
 # library needs that Godot version.
 [target.'cfg(target_family = "wasm")'.dependencies]
-godot = { version = "0.5.6", features = ["api-custom", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
+godot = { version = "=0.5.5", features = ["api-custom", "experimental-wasm", "experimental-wasm-nothreads", "lazy-function-tables"] }
 
 # The editor and debug exports load the dev build: unoptimized, calls from
 # GDScript into the extension are slower than GDScript itself (find_tile
