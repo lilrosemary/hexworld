@@ -80,6 +80,17 @@ library.
   packed into the multimesh instance color
   (`Hexworld.get_transition_color`, `HexworldTile.encode_transition`), so
   `tile.color` isn't drawn as a tint, it's only data (`navigable`).
+- See-through (`Hexworld.see_through_*`, set by the game every frame on
+  the player): tiles higher than the origin within a screen circle around
+  it dither away (blob noise) where the camera ray behind them reaches a
+  drawn surface (`reveals_surface` ray march). Only what is in front of
+  the circle's center hides it: beyond the vertical plane through the
+  center facing the camera tiles fade back in over `see_through_behind`
+  (m, horizontal; negative = fade tiles behind too, the old behaviour), so
+  a wall behind the player stays solid (before, a wall the player stood in
+  front of got holes showing the room behind it, and a room's back wall
+  showed the grass outside). The ray march counts tiles beyond that plane
+  as drawn surfaces.
 - `kra_to_material.py art/NAME.kra` exports Krita top-level groups
   `Albedo`, `SideAlbedo`, `TopAlbedo` into material `NAME` in the
   materials directory.

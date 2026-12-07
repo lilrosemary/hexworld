@@ -147,6 +147,16 @@ pub struct Hexworld {
     #[init(val = 4.)]
     see_through_grain: f64,
 
+    /// Only tiles in front of the circle's center hide it: beyond the
+    /// vertical plane through the center facing the camera, tiles fade in
+    /// over this distance (world units, horizontal), so a wall behind the
+    /// player or a room's back wall stays solid. Negative: tiles behind
+    /// fade like those in front.
+    #[export(range = (-1., 2., 0.05, or_greater))]
+    #[var(set = set_see_through_behind)]
+    #[init(val = 0.4)]
+    see_through_behind: f64,
+
     /// Floor point (e.g. under the player) that tiles shouldn't hide. Tiles
     /// higher than it fade out within [member see_through_radius] around it on
     /// screen, where something else than the void inside tiles is behind
@@ -327,6 +337,12 @@ impl Hexworld {
     #[func]
     fn set_see_through_grain(&mut self, value: f64) {
         self.see_through_grain = value;
+        self.update_see_through_params();
+    }
+
+    #[func]
+    fn set_see_through_behind(&mut self, value: f64) {
+        self.see_through_behind = value;
         self.update_see_through_params();
     }
 
@@ -719,6 +735,7 @@ impl Hexworld {
             ),
             ("see_through_curve", self.see_through_curve_texture.to_variant()),
             ("see_through_grain", self.see_through_grain.to_variant()),
+            ("see_through_behind", self.see_through_behind.to_variant()),
             ("world_to_hexworld", world_to_local.to_variant()),
             ("uv_scale", self.uv_scale.to_variant()),
         ];
