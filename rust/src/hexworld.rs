@@ -701,14 +701,17 @@ impl Hexworld {
             .and_then(|node| node.try_cast().ok())
     }
 
-    /// Pass current tile size and material to the tile shader.
+    /// Pass current tile size and material to the tile shader. Material
+    /// parameters, not instance uniforms: the web export's shaders hold only
+    /// 256 instance uniform values (16 instances in the whole scene), others
+    /// read zeros.
     fn update_floor_instance_params(&mut self) {
-        let material = self.get_floor_material();
+        let mut material = self.get_floor_material();
+        let size = tile::size();
+        material.set_shader_parameter("tile_radius", &size.radius.to_variant());
+        material.set_shader_parameter("tile_height", &size.height.to_variant());
         if let Some(mut instance) = self.floor_instance() {
-            let size = tile::size();
             instance.set_material_override(&material);
-            instance.set_instance_shader_parameter("tile_radius", &size.radius.to_variant());
-            instance.set_instance_shader_parameter("tile_height", &size.height.to_variant());
         }
         self.update_see_through_params();
     }

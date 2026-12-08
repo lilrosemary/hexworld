@@ -35,6 +35,15 @@ pass `-c protocol.file.allow=always` to `git submodule update` and
 
 ## Rules
 
+- **No instance uniforms** (`instance uniform`, `set_instance_shader_parameter`)
+  for anything there can be more than a few of: the web export's engine
+  shaders declare `MAX_GLOBAL_SHADER_UNIFORMS 256`, every instance using
+  them takes 16 values, so only the first 16 such instances of the whole
+  scene (all addons and the game together) get their values, the others
+  read zeros, silently (Godot still reports 4096 slots and no error;
+  natively 256 instances work). Use material parameters instead (a
+  material per object where needed). Found 2026-12-08: the trap forest
+  rendered its tiles black in browsers.
 - Standalone: no code or files of any project, everything project
   specific is a `hexworld/...` project setting registered by the plugin
   (tile size, materials directory, `hexworld/editor/collision_layer` =

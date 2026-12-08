@@ -52,9 +52,9 @@ uniform vec3 uv1_offset;
 // mapped in world units so they keep their look regardless of tile size, per
 // tile shading is computed relative to the tile size of 0.5 and disabled for
 // small tiles.
-instance uniform float tile_radius = 0.5;
+uniform float tile_radius = 0.5;
 // Height of a single tile level in world units, set by Hexworld.
-instance uniform float tile_height = 0.25;
+uniform float tile_height = 0.25;
 
 // See-through circle, set by Hexworld. Fragments higher than
 // see_through_origin (a floor point, e.g. under the player) and within

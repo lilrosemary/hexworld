@@ -176,11 +176,7 @@ impl HexworldPlugin {
                 multi.set_mesh(&mesh);
             }
         }
-        if let Some(preview) = &mut self.preview_instance
-            && preview.is_instance_valid()
-        {
-            preview.set_instance_shader_parameter("tile_radius", &new.radius.to_variant());
-        }
+        // the hexworlds pass the new size to their materials (the preview's)
         rebuild_hexworlds();
     }
 }
@@ -765,7 +761,6 @@ fn prepare_preview_instance() -> Gd<MultiMeshInstance3D> {
     instance.set_multimesh(&multi);
     instance.set_visible(false);
     instance.set_name("PreviewTile");
-    instance.set_instance_shader_parameter("tile_radius", &tile::size().radius.to_variant());
     instance
 }
 
