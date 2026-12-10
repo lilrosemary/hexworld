@@ -33,7 +33,7 @@ const HIGHLIGHT_COLOR: Color = Color::from_rgba(1., 0.25, 0.2, 0.4);
 const TRANSITION_MARK_COLOR: Color = Color::from_rgba(0.2, 0.5, 1., 0.35);
 
 /// Scale of the highlight overlay relative to the tile, so it encloses it
-const HIGHLIGHT_SCALE: Vector3 = Vector3::new(1.04, 1.2, 1.04);
+pub(crate) const HIGHLIGHT_SCALE: Vector3 = Vector3::new(1.04, 1.2, 1.04);
 
 /// Scale of the transition marks, slightly smaller than the highlight so both
 /// stay visible on the same tile
@@ -716,7 +716,7 @@ fn is_equal_approx(a: f64, b: f64) -> bool {
 }
 
 /// Hexworlds in the edited scene.
-fn edited_hexworlds() -> Vec<Gd<Hexworld>> {
+pub(crate) fn edited_hexworlds() -> Vec<Gd<Hexworld>> {
     let Some(root) = EditorInterface::singleton().get_edited_scene_root() else {
         return Vec::new();
     };
@@ -783,7 +783,7 @@ fn prepare_overlay_instance(name: &str, color: Color) -> Gd<MultiMeshInstance3D>
 
 /// Overlay instance which is a child of given hexworld, creates a new one
 /// (freeing the old) if needed.
-fn ensure_overlay(
+pub(crate) fn ensure_overlay(
     current: Option<Gd<MultiMeshInstance3D>>,
     hexworld: &mut Gd<Hexworld>,
     name: &str,
@@ -805,7 +805,7 @@ fn ensure_overlay(
 
 /// Draw overlay instance created by [`prepare_overlay_instance`] over given
 /// tiles, hide it if there are none.
-fn show_overlay(instance: Option<&mut Gd<MultiMeshInstance3D>>, tiles: &[Gd<HexworldTile>], scale: Vector3) {
+pub(crate) fn show_overlay(instance: Option<&mut Gd<MultiMeshInstance3D>>, tiles: &[Gd<HexworldTile>], scale: Vector3) {
     let Some(instance) = instance else {
         return;
     };
@@ -823,14 +823,18 @@ fn show_overlay(instance: Option<&mut Gd<MultiMeshInstance3D>>, tiles: &[Gd<Hexw
 }
 
 /// Result of [`find_tile_hit`].
-struct TileHit {
-    tile: Gd<HexworldTile>,
+pub(crate) struct TileHit {
+    pub tile: Gd<HexworldTile>,
     /// Whether one of the tile's sides is under the cursor, not its top
     side: bool,
 }
 
 /// Tile under the cursor.
-fn find_tile_hit(camera: &Gd<Camera3D>, mouse_position: Vector2, hexworld: &Gd<Hexworld>) -> Option<TileHit> {
+pub(crate) fn find_tile_hit(
+    camera: &Gd<Camera3D>,
+    mouse_position: Vector2,
+    hexworld: &Gd<Hexworld>,
+) -> Option<TileHit> {
     let normal = camera.project_ray_normal(mouse_position);
     let origin = camera.project_ray_origin(mouse_position);
     let mut space = space_state(hexworld.clone().upcast())?;

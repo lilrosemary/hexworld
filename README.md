@@ -3,7 +3,8 @@
 Hexagon 3D grid for building levels in Godot (4.7+): a `Hexworld` node
 drawing its tiles in one multimesh with textured materials, an editor
 plugin painting tiles (bottom panel "Hexworld" while a `Hexworld` is
-selected) and `HexworldNode`, a base for nodes standing on a tile.
+selected), `HexworldArea`, a set of tiles painted the same way, and
+`HexworldNode`, a base for nodes standing on a tile.
 
 Written in Rust with [gdext](https://github.com/godot-rust/gdext). The
 crate is in `rust/` (ignored by Godot through `rust/.gdignore`),
@@ -57,6 +58,17 @@ one build, one library, no `hexworld.gdextension` in the project.
 - The game's `on_stage_init` / `on_stage_deinit` call
   `hexworld::HexworldExtension`'s (this also makes sure the crate is linked).
 - The `[icons]` of `rust/hexworld.gdextension` go into the game's file.
+
+## Areas
+
+`HexworldArea` is a set of tiles (a cave, a region with its own light):
+select the node, bottom panel "Hexworld area", tool Paint (Ctrl or Erase
+removes). `contains_point(position)` / `has_tile(coordinate)` ask it. Tiles
+are columns, their height doesn't matter, nor does the node's position.
+
+Scripts `extends HexworldArea`. Rust classes of a game can't: they store a
+string property `area_tiles` themselves (any node with one is painted the
+same way) and read it with the crate's `AreaTiles`.
 
 ## See-through
 

@@ -6,17 +6,28 @@
 //! - [`HexworldTile`](tile::HexworldTile) single tile plus hex grid math,
 //! - [`HexworldMaterial`](material::HexworldMaterial) set of tile textures,
 //! - [`HexworldNode`](node::HexworldNode) base of nodes standing on a tile,
+//! - [`HexworldArea`](area::HexworldArea) tiles painted in the editor,
 //! - editor tools: [`HexworldPlugin`](plugin::HexworldPlugin) and its bottom
-//!   panel [`HexworldEditor`](editor_panel::HexworldEditor).
+//!   panel [`HexworldEditor`](editor_panel::HexworldEditor),
+//!   [`HexworldAreaPlugin`](area_plugin::HexworldAreaPlugin) and its
+//!   [`HexworldAreaEditor`](area_panel::HexworldAreaEditor).
 
 use godot::init::{ExtensionLibrary, InitStage, gdextension};
 
+mod area;
+mod area_panel;
+mod area_plugin;
 mod editor_panel;
 mod hexworld;
 mod material;
 mod node;
 mod plugin;
 mod tile;
+
+/// For games linking this crate: their Rust classes can't extend
+/// [`HexworldArea`](area::HexworldArea), they store these instead (in a
+/// property named `area_tiles`, so the editor paints them).
+pub use area::AreaTiles;
 
 /// Public for a game's crate linking this one: its extension passes the
 /// stages on to this one's `on_stage_init` / `on_stage_deinit`.

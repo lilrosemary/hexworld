@@ -1,0 +1,67 @@
+[gd_scene format=3 uid="uid://bke3udg5lggp8"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_tools"]
+
+[node name="HexworldAreaEditor" type="HexworldAreaEditor" unique_id=1552973571]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ToolsRow" type="HBoxContainer" parent="." unique_id=1939719114]
+layout_mode = 2
+
+[node name="NoneTool" type="Button" parent="ToolsRow" unique_id=1966585298]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "No tool, clicks in the viewport work as usual."
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_tools")
+text = "None"
+
+[node name="PaintTool" type="Button" parent="ToolsRow" unique_id=1936222279]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click adds highlighted tiles to the area, Ctrl + left click removes them."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Paint"
+
+[node name="EraseTool" type="Button" parent="ToolsRow" unique_id=251370611]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click removes highlighted tiles from the area, Ctrl + left click adds them."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Erase"
+
+[node name="BrushSizeRow" type="HBoxContainer" parent="." unique_id=165869884]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="BrushSizeRow" unique_id=1690920906]
+layout_mode = 2
+text = "Brush size"
+
+[node name="BrushSize" type="SpinBox" parent="BrushSizeRow" unique_id=2098226972]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Radius of the area affected by the tools. 1 = single tile."
+min_value = 1.0
+max_value = 20.0
+value = 1.0
+allow_greater = true
+
+[node name="StatusRow" type="HBoxContainer" parent="." unique_id=1100686765]
+layout_mode = 2
+
+[node name="Status" type="Label" parent="StatusRow" unique_id=1303744410]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Clear" type="Button" parent="StatusRow" unique_id=502925965]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Remove all tiles of the area."
+text = "Clear"

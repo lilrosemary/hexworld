@@ -59,11 +59,13 @@ pass `-c protocol.file.allow=always` to `git submodule update` and
 
 Classes are registered in Godot like built-in ones (`///` docs show in
 the editor help): `Hexworld` (`hexworld.rs`), `HexworldTile` (`tile.rs`),
-`HexworldMaterial` (`material.rs`), `HexworldNode` (`node.rs`) and the
-editor: `HexworldPlugin` (`plugin.rs`, an `EditorPlugin` gdext registers
+`HexworldMaterial` (`material.rs`), `HexworldNode` (`node.rs`),
+`HexworldArea` (`area.rs`) and the editor: `HexworldPlugin` (`plugin.rs`, an `EditorPlugin` gdext registers
 by itself, no `plugin.cfg`) with its bottom panel `HexworldEditor`
-(`editor_panel.rs`, root type of `hexworld_editor.tscn`). Only the
-shaders, `tile_material.tres` and the panel scene are Godot files.
+(`editor_panel.rs`, root type of `hexworld_editor.tscn`), and the same for
+areas: `HexworldAreaPlugin` (`area_plugin.rs`), `HexworldAreaEditor`
+(`area_panel.rs`, `hexworld_area_editor.tscn`). Only the shaders,
+`tile_material.tres` and the panel scenes are Godot files.
 `rust/hexworld.gdextension` (copied into projects using the addon's own
 library: veilways; trap links the crate into its own, see the README) is
 `reloadable`, so the editor picks up a rebuilt
@@ -76,6 +78,10 @@ library.
 - Rust code calling back into Godot from a `&mut self` method on its own
   object (`add_child`, `emit_signal`, ...) goes through `self.base_mut()`,
   so the callbacks may bind the object again.
+- The area plugin edits any node with a property `area_tiles`, found by
+  name: a game's Rust classes can't extend `HexworldArea`, and in the
+  editor they are placeholders (properties only, no methods to call).
+  trap's `area_editor_check.gd` tests it.
 - The Add tool's cursor doesn't use physics beyond the tile hit
   (`Hexworld::find_empty_coordinate`): the ray is intersected with the
   planes of the existing levels' tile tops, the level of the closest tile
