@@ -1,11 +1,17 @@
 //! [`HexworldEditor`]: bottom panel with hexworld editing tools and their
 //! options.
 
-use godot::classes::{Button, CheckBox, Control, IVBoxContainer, ItemList, SpinBox, VBoxContainer};
+use godot::classes::control::SizeFlags;
+use godot::classes::{Button, CheckBox, Control, EditorInspector, IVBoxContainer, ItemList, SpinBox, VBoxContainer};
+use godot::global::randi;
 use godot::prelude::*;
 
 use crate::hexworld::Hexworld;
 use crate::material;
+use crate::slope::{self, SlopeOptions};
+
+/// Seeds picked by the New seed button are below this.
+const MAX_SEED: i64 = 10000;
 
 /// Tool applied by left click in the 3D viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +27,8 @@ pub enum Tool {
     SetHeight,
     /// Add height_delta to y coordinate of hovered tiles
     ShiftHeight,
+    /// Reshape the step between hovered tiles into a slope
+    Slope,
     /// Set material of hovered tiles to current_material
     Paint,
     /// Set HexworldTile.transition of hovered tiles to transition
@@ -40,6 +48,8 @@ pub struct ToolOptions {
     pub target_height: i64,
     /// Change of y coordinate applied by the ShiftHeight tool
     pub height_delta: i64,
+    /// How the Slope tool reshapes tiles
+    pub slope: SlopeOptions,
     /// Name of the material new tiles get and the Paint tool applies. Empty
     /// means the hexworld's default material.
     pub material: StringName,
@@ -54,6 +64,7 @@ impl Default for ToolOptions {
             brush_size: 1,
             target_height: 0,
             height_delta: 1,
+            slope: SlopeOptions::default(),
             material: StringName::default(),
             transition: true,
         }
@@ -81,6 +92,8 @@ pub struct HexworldEditor {
     set_height_button: OnReady<Gd<Button>>,
     #[init(node = "%ShiftHeightTool")]
     shift_height_button: OnReady<Gd<Button>>,
+    #[init(node = "%SlopeTool")]
+    slope_button: OnReady<Gd<Button>>,
     #[init(node = "%PaintTool")]
     paint_button: OnReady<Gd<Button>>,
     #[init(node = "%TransitionTool")]
@@ -95,6 +108,22 @@ pub struct HexworldEditor {
     delta_row: OnReady<Gd<Control>>,
     #[init(node = "%Delta")]
     delta_input: OnReady<Gd<SpinBox>>,
+    #[init(node = "%SlopeRow")]
+    slope_row: OnReady<Gd<Control>>,
+    #[init(node = "%SlopeWidth")]
+    slope_width_input: OnReady<Gd<SpinBox>>,
+    #[init(node = "%SlopeVariation")]
+    slope_variation_input: OnReady<Gd<SpinBox>>,
+    #[init(node = "%SlopeRoughness")]
+    slope_roughness_input: OnReady<Gd<SpinBox>>,
+    #[init(node = "%SlopeSeed")]
+    slope_seed_input: OnReady<Gd<SpinBox>>,
+    #[init(node = "%SlopeNewSeed")]
+    slope_new_seed_button: OnReady<Gd<Button>>,
+    #[init(node = "%SlopeResetCurve")]
+    slope_reset_curve_button: OnReady<Gd<Button>>,
+    #[init(node = "%SlopeCurve")]
+    slope_curve_parent: OnReady<Gd<Control>>,
     #[init(node = "%TransitionRow")]
     transition_row: OnReady<Gd<Control>>,
     #[init(node = "%Transition")]
@@ -183,6 +212,29 @@ impl HexworldEditor {
         }
     }
 
+    fn connect_slope_input(input: &Gd<SpinBox>, this: &Gd<Self>, set: fn(&mut SlopeOptions, f64)) {
+        input
+            .signals()
+            .value_changed()
+            .connect_other(this, move |editor, value: f64| {
+                set(&mut editor.options.slope, value);
+                editor.update_ui();
+            });
+    }
+
+    /// The editor's own curve editor (an inspector of the curve), so the
+    /// hexworld stays selected while the curve is edited.
+    fn add_curve_editor(&mut self) {
+        let Some(curve) = &self.options.slope.curve else {
+            return;
+        };
+        let mut inspector = EditorInspector::new_alloc();
+        inspector.set_v_size_flags(SizeFlags::EXPAND_FILL);
+        inspector.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        self.slope_curve_parent.add_child(&inspector);
+        inspector.edit(curve);
+    }
+
     fn connect_tool(button: &Gd<Button>, this: &Gd<Self>, tool: Tool) {
         button
             .signals()
@@ -201,6 +253,7 @@ impl HexworldEditor {
             (&mut self.remove_button, Tool::Remove),
             (&mut self.set_height_button, Tool::SetHeight),
             (&mut self.shift_height_button, Tool::ShiftHeight),
+            (&mut self.slope_button, Tool::Slope),
             (&mut self.paint_button, Tool::Paint),
             (&mut self.transition_button, Tool::Transition),
         ];
@@ -214,6 +267,12 @@ impl HexworldEditor {
         self.height_row.set_visible(options.tool == Tool::SetHeight);
         self.delta_input.set_value_no_signal(options.height_delta as f64);
         self.delta_row.set_visible(options.tool == Tool::ShiftHeight);
+        let slope = options.slope;
+        self.slope_width_input.set_value_no_signal(slope.width as f64);
+        self.slope_variation_input.set_value_no_signal(slope.variation);
+        self.slope_roughness_input.set_value_no_signal(slope.roughness);
+        self.slope_seed_input.set_value_no_signal(slope.seed as f64);
+        self.slope_row.set_visible(options.tool == Tool::Slope);
         self.material_row
             .set_visible(matches!(options.tool, Tool::Add | Tool::Paint));
         let selected = self.effective_material().to_variant();
@@ -237,6 +296,7 @@ impl IVBoxContainer for HexworldEditor {
             (&*self.remove_button, Tool::Remove),
             (&*self.set_height_button, Tool::SetHeight),
             (&*self.shift_height_button, Tool::ShiftHeight),
+            (&*self.slope_button, Tool::Slope),
             (&*self.paint_button, Tool::Paint),
             (&*self.transition_button, Tool::Transition),
         ];
@@ -283,6 +343,32 @@ impl IVBoxContainer for HexworldEditor {
                 editor.options.height_delta = value as i64;
                 editor.update_ui();
             });
+        Self::connect_slope_input(&self.slope_width_input, &this, |slope, value| {
+            slope.width = value as i64
+        });
+        Self::connect_slope_input(&self.slope_variation_input, &this, |slope, value| {
+            slope.variation = value
+        });
+        Self::connect_slope_input(&self.slope_roughness_input, &this, |slope, value| {
+            slope.roughness = value
+        });
+        Self::connect_slope_input(&self.slope_seed_input, &this, |slope, value| slope.seed = value as i64);
+        self.slope_new_seed_button
+            .signals()
+            .pressed()
+            .connect_other(&this, |editor| {
+                editor.options.slope.seed = randi() % MAX_SEED;
+                editor.update_ui();
+            });
+        self.slope_reset_curve_button
+            .signals()
+            .pressed()
+            .connect_other(&this, |editor| {
+                if let Some(curve) = &mut editor.options.slope.curve {
+                    slope::reset_curve(curve);
+                }
+            });
+        self.add_curve_editor();
         self.refresh_materials();
     }
 }

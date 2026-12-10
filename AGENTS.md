@@ -88,6 +88,13 @@ library.
   wins, up to `MAX_EMPTY_DISTANCE` steps from existing tiles. A tile's
   *side* under the cursor counts as empty: with tiles higher than wide
   (trap: radius 0.1, height 0.2) it covers the whole place in front.
+- The Slope tool's heights (`slope.rs`) depend only on the terrain before
+  it was sloped (`HexworldPlugin.sloped_tiles`), the options and the tile's
+  coordinate, so strokes over the same wall agree. All noise is in tiles
+  and moves the tile's place on the curve, never its height directly. The
+  curve is edited in an `EditorInspector` inside the panel: inspecting it
+  in the dock would deselect the hexworld and close the panel. trap's
+  `slope_tool_check.gd` tests it.
 - Tile materials: one `Texture2DArray` per slot (a layer per material; at
   runtime only used ones, in the editor all available), the layer is
   passed via multimesh `INSTANCE_CUSTOM.r` (`INSTANCE_CUSTOM.gba` hold

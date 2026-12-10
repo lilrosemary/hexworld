@@ -1,13 +1,13 @@
 //! [`HexworldPlugin`]: editor plugin with tools for painting hexworld tiles.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use godot::classes::base_material_3d::{ShadingMode, Transparency};
 use godot::classes::editor_plugin::AfterGuiInput;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::{
-    Camera3D, Control, EditorInterface, EditorPlugin, IEditorPlugin, Input, InputEvent, InputEventMouse,
+    Camera3D, Control, Curve, EditorInterface, EditorPlugin, IEditorPlugin, Input, InputEvent, InputEventMouse,
     InputEventMouseButton, MultiMesh, MultiMeshInstance3D, Node, Node3D, Object, PackedScene,
     PhysicsDirectSpaceState3D, PhysicsRayQueryParameters3D, ProjectSettings, StandardMaterial3D, Texture2D,
 };
@@ -19,11 +19,15 @@ use crate::editor_panel::{HexworldEditor, Tool, ToolOptions};
 use crate::hexworld::{self, DEFAULT_COLLISION_LAYER, Hexworld, SETTING_COLLISION_LAYER};
 use crate::material::{self, DEFAULT_DIRECTORY, SETTING_DIRECTORY};
 use crate::node::HexworldNode;
+use crate::slope::{self, SlopeOptions};
 use crate::tile::{self, DEFAULT_HEIGHT, DEFAULT_RADIUS, HexworldTile, SETTING_HEIGHT, SETTING_RADIUS};
 
 const EDITOR_SCENE: &str = "res://addons/hexworld/hexworld_editor.tscn";
 
 const CAST_DISTANCE: f32 = 10000.;
+
+/// Section of the editor's project metadata the plugin's settings are in
+const METADATA_SECTION: &str = "hexworld";
 
 /// Color of the overlay marking tiles affected by remove/height changes
 const HIGHLIGHT_COLOR: Color = Color::from_rgba(1., 0.25, 0.2, 0.4);
@@ -80,6 +84,15 @@ pub struct HexworldPlugin {
     /// Keys of tiles already moved by ShiftHeight during current click/drag, so
     /// each one moves only once
     stroke_shifted_keys: HashSet<i64>,
+
+    /// Tiles the Slope tool changed: the height it set and the original one,
+    /// by tile key. Sloping them again starts from the original terrain, so
+    /// another curve or seed can be tried on a wall without undoing. An entry
+    /// is valid while the tile still has the height set.
+    sloped_tiles: HashMap<i64, (i64, i64)>,
+
+    /// The hexworld of sloped_tiles
+    sloped_hexworld: Option<InstanceId>,
 
     edited_object: Option<Gd<HexworldNode>>,
 
@@ -202,6 +215,7 @@ impl IEditorPlugin for HexworldPlugin {
             PropertyHint::LAYERS_3D_PHYSICS,
             "",
         );
+        self.options.slope = load_slope_options();
         self.collision_layer = hexworld::collision_layer();
         for (mut object, signal, method) in self.connections() {
             object.connect(signal, &Callable::from_object_method(&self.to_gd(), method));
@@ -247,6 +261,7 @@ impl IEditorPlugin for HexworldPlugin {
         }
         if let Some(mut editor) = self.editor.take() {
             self.options = editor.bind().options().clone();
+            save_slope_options(&self.options.slope);
             self.base_mut().remove_control_from_bottom_panel(&editor);
             editor.queue_free();
         }
@@ -532,6 +547,7 @@ impl HexworldPlugin {
                     }
                 }
             }
+            Tool::Slope => self.slope_tiles(hexworld, &hovered, &options.slope),
             Tool::Paint if ctrl => {
                 let material_name = hexworld.bind().get_tile_material(hovered.clone());
                 editor.bind_mut().set_material(material_name);
@@ -553,6 +569,43 @@ impl HexworldPlugin {
                 }
             }
             Tool::None | Tool::Add => {}
+        }
+    }
+
+    /// Reshape tiles within the brush, see [`SlopeOptions::height`].
+    fn slope_tiles(&mut self, hexworld: &Gd<Hexworld>, hovered: &Gd<HexworldTile>, slope: &SlopeOptions) {
+        let Some(curve) = &slope.curve else {
+            return;
+        };
+        if self.sloped_hexworld != Some(hexworld.instance_id()) {
+            self.sloped_hexworld = Some(hexworld.instance_id());
+            self.sloped_tiles.clear();
+        }
+        let mut changes = Vec::new();
+        for tile in self.brush_existing_tiles(hexworld, hovered) {
+            let coord = tile.bind().position;
+            let height = slope.height(
+                coord,
+                |coord| self.original_height(hexworld, coord),
+                |x| curve.sample(x as f32) as f64,
+            );
+            changes.push((tile, height));
+        }
+        for (tile, height) in changes {
+            let coord = tile.bind().position;
+            if let Some(original) = self.original_height(hexworld, coord) {
+                self.sloped_tiles.insert(tile::compute_key(coord), (height, original));
+            }
+            self.set_tile_height(hexworld, &tile, height);
+        }
+    }
+
+    /// Height of the tile at `coord` before the Slope tool changed it.
+    fn original_height(&self, hexworld: &Gd<Hexworld>, coord: Vector3i) -> Option<i64> {
+        let height = hexworld.bind().find_tile(coord)?.bind().get_height();
+        match self.sloped_tiles.get(&tile::compute_key(coord)) {
+            Some((set, original)) if *set == height => Some(*original),
+            _ => Some(height),
         }
     }
 
@@ -713,6 +766,47 @@ impl HexworldPlugin {
 
 fn is_equal_approx(a: f64, b: f64) -> bool {
     a == b || (a - b).abs() < (a.abs() * 0.00001).max(0.00001)
+}
+
+/// Options of the Slope tool from the last time the project was edited.
+fn load_slope_options() -> SlopeOptions {
+    let saved = EditorInterface::singleton()
+        .get_editor_settings()
+        .map(|settings| {
+            settings
+                .get_project_metadata_ex(METADATA_SECTION, "slope")
+                .default(&VarDictionary::new().to_variant())
+                .done()
+        })
+        .and_then(|saved| saved.try_to::<VarDictionary>().ok())
+        .unwrap_or_default();
+    fn get<T: FromGodot>(saved: &VarDictionary, key: &str) -> Option<T> {
+        saved.get(key)?.try_to().ok()
+    }
+    let default = SlopeOptions::default();
+    SlopeOptions {
+        width: get(&saved, "width").unwrap_or(default.width),
+        variation: get(&saved, "variation").unwrap_or(default.variation),
+        roughness: get(&saved, "roughness").unwrap_or(default.roughness),
+        seed: get(&saved, "seed").unwrap_or(default.seed),
+        curve: Some(get::<Gd<Curve>>(&saved, "curve").unwrap_or_else(slope::default_curve)),
+    }
+}
+
+fn save_slope_options(slope: &SlopeOptions) {
+    let Some(mut settings) = EditorInterface::singleton().get_editor_settings() else {
+        return;
+    };
+    let mut saved = vdict! {
+        "width" => slope.width,
+        "variation" => slope.variation,
+        "roughness" => slope.roughness,
+        "seed" => slope.seed,
+    };
+    if let Some(curve) = &slope.curve {
+        saved.set("curve", curve);
+    }
+    settings.set_project_metadata(METADATA_SECTION, "slope", &saved.to_variant());
 }
 
 /// Hexworlds in the edited scene.

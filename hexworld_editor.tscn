@@ -57,6 +57,14 @@ toggle_mode = true
 button_group = SubResource("ButtonGroup_tools")
 text = "Raise / lower"
 
+[node name="SlopeTool" type="Button" parent="ToolsRow" unique_id=1716620953]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Left click turns the step between highlighted tiles (e.g. ground and a wall) into an uneven slope following the curve. Brush over it again to reshape it with other settings."
+toggle_mode = true
+button_group = SubResource("ButtonGroup_tools")
+text = "Slope"
+
 [node name="PaintTool" type="Button" parent="ToolsRow" unique_id=1517388240]
 unique_name_in_owner = true
 layout_mode = 2
@@ -124,6 +132,100 @@ min_value = -100.0
 value = 1.0
 allow_greater = true
 allow_lesser = true
+
+[node name="SlopeRow" type="HBoxContainer" parent="." unique_id=1250984417]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Options" type="GridContainer" parent="SlopeRow" unique_id=893120475]
+layout_mode = 2
+size_flags_vertical = 0
+columns = 2
+
+[node name="SlopeWidthLabel" type="Label" parent="SlopeRow/Options" unique_id=1630285519]
+layout_mode = 2
+text = "Width"
+
+[node name="SlopeWidth" type="SpinBox" parent="SlopeRow/Options" unique_id=477201938]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Number of tiles the slope spans, half of them on each side of the step. Only tiles within the brush change."
+min_value = 1.0
+max_value = 20.0
+value = 5.0
+allow_greater = true
+
+[node name="SlopeVariationLabel" type="Label" parent="SlopeRow/Options" unique_id=725510934]
+layout_mode = 2
+text = "Variation"
+
+[node name="SlopeVariation" type="SpinBox" parent="SlopeRow/Options" unique_id=1098374612]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "How far the slope moves back and forth along the wall, in tiles."
+max_value = 10.0
+step = 0.1
+value = 1.0
+allow_greater = true
+
+[node name="SlopeRoughnessLabel" type="Label" parent="SlopeRow/Options" unique_id=1804417263]
+layout_mode = 2
+text = "Roughness"
+
+[node name="SlopeRoughness" type="SpinBox" parent="SlopeRow/Options" unique_id=361947205]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "How much single tiles differ from the slope, in tiles. Up to 0.5 the slope never goes down on the way up."
+max_value = 5.0
+step = 0.1
+value = 0.4
+allow_greater = true
+
+[node name="SlopeSeedLabel" type="Label" parent="SlopeRow/Options" unique_id=1263098475]
+layout_mode = 2
+text = "Seed"
+
+[node name="SlopeSeed" type="SpinBox" parent="SlopeRow/Options" unique_id=1557320846]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Another seed makes a different wall."
+max_value = 10000.0
+allow_greater = true
+allow_lesser = true
+
+[node name="Spacer" type="Control" parent="SlopeRow/Options" unique_id=938204716]
+layout_mode = 2
+
+[node name="SlopeNewSeed" type="Button" parent="SlopeRow/Options" unique_id=603918254]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Pick a random seed. Brushing over a wall again reshapes it from its original step."
+text = "New seed"
+
+[node name="Profile" type="VBoxContainer" parent="SlopeRow" unique_id=1382045967]
+layout_mode = 2
+
+[node name="Header" type="HBoxContainer" parent="SlopeRow/Profile" unique_id=1209384756]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="SlopeRow/Profile/Header" unique_id=1947730168]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Profile: foot of the wall to its top"
+
+[node name="SlopeResetCurve" type="Button" parent="SlopeRow/Profile/Header" unique_id=672839104]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Make the curve the default one again."
+text = "Reset"
+
+[node name="SlopeCurve" type="VBoxContainer" parent="SlopeRow/Profile" unique_id=284617390]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(420, 230)
+layout_mode = 2
+size_flags_vertical = 3
 
 [node name="TransitionRow" type="HBoxContainer" parent="." unique_id=519283746]
 unique_name_in_owner = true

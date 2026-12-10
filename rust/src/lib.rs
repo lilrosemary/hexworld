@@ -22,6 +22,7 @@ mod hexworld;
 mod material;
 mod node;
 mod plugin;
+mod slope;
 mod tile;
 
 /// For games linking this crate: their Rust classes can't extend

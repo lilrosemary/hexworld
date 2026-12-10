@@ -59,6 +59,24 @@ one build, one library, no `hexworld.gdextension` in the project.
   `hexworld::HexworldExtension`'s (this also makes sure the crate is linked).
 - The `[icons]` of `rust/hexworld.gdextension` go into the game's file.
 
+## Sloped walls
+
+The editor's Slope tool turns a sharp step (a cave's wall: 0, 0, 10, 10,
+10) into an uneven slope (0, 1, 6, 7, 10): brush along the step. Only
+tiles within the brush change, the ones far from the step stay.
+
+- **Width**: tiles the slope spans, half of them on each side of the step.
+- **Variation**: how far (tiles) the slope moves back and forth along the
+  wall. **Roughness**: how much single tiles differ (up to 0.5 the wall
+  only rises towards its top). Both 0: the same profile everywhere.
+- **Seed**: another one makes a different wall.
+- **Profile**: the curve from the foot of the wall to its top.
+
+Brushing over a wall again reshapes its original step, so settings can be
+tried without undoing (until the editor is closed or the tiles change
+otherwise). The settings are kept per project on this computer. Tiles keep
+their material: raised floor tiles may need painting.
+
 ## Areas
 
 `HexworldArea` is a set of tiles (a cave, a region with its own light):
