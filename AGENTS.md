@@ -64,7 +64,9 @@ editor: `HexworldPlugin` (`plugin.rs`, an `EditorPlugin` gdext registers
 by itself, no `plugin.cfg`) with its bottom panel `HexworldEditor`
 (`editor_panel.rs`, root type of `hexworld_editor.tscn`). Only the
 shaders, `tile_material.tres` and the panel scene are Godot files.
-`hexworld.gdextension` is `reloadable`, so the editor picks up a rebuilt
+`rust/hexworld.gdextension` (copied into projects using the addon's own
+library: veilways; trap links the crate into its own, see the README) is
+`reloadable`, so the editor picks up a rebuilt
 library.
 
 - Godot can't see Rust statics or non-int constants: tile size and grid

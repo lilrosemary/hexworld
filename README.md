@@ -1,13 +1,14 @@
 # Hexworld
 
-Hexagon 3D grid for building levels in Godot (4.5+): a `Hexworld` node
+Hexagon 3D grid for building levels in Godot (4.7+): a `Hexworld` node
 drawing its tiles in one multimesh with textured materials, an editor
 plugin painting tiles (bottom panel "Hexworld" while a `Hexworld` is
 selected) and `HexworldNode`, a base for nodes standing on a tile.
 
 Written in Rust with [gdext](https://github.com/godot-rust/gdext). The
 crate is in `rust/` (ignored by Godot through `rust/.gdignore`),
-`hexworld.gdextension` tells Godot where the built library is.
+`rust/hexworld.gdextension` (copied into the project) tells Godot where the
+built library is.
 
 ## Use in a project
 
@@ -17,7 +18,9 @@ crate is in `rust/` (ignored by Godot through `rust/.gdignore`),
 2. Build the library: `cargo build` in `rust/` (the editor and debug
    exports load the debug build), `cargo build --release` for release
    exports. Other platforms need their Rust target (paths in
-   `hexworld.gdextension`). Android: `build_android.sh` builds both
+   `rust/hexworld.gdextension`). Copy `rust/hexworld.gdextension` into the project
+   (e.g. to `res://`): it isn't in the addon's Godot files so that a game
+   can link the crate instead (below). Android: `build_android.sh` builds both
    (arm64-v8a, Android 24+), after a one-time
    `rustup target add aarch64-linux-android`, `cargo install cargo-ndk`
    and with `ANDROID_NDK_HOME` set; rebuild before exporting whenever the
@@ -41,6 +44,19 @@ the texel size to sprites drawn at a given number of pixels per unit.
 
 The editor reloads the library when it changes (`reloadable`), so
 `cargo build` while the editor runs is enough.
+
+### Linked into a game's own extension
+
+A game with a Rust crate of its own can link this one instead of step 2:
+one build, one library, no `hexworld.gdextension` in the project.
+
+- `Cargo.toml`: `hexworld = { path = "<addon>/rust" }`, with the same `godot`
+  version and `api-*` feature as this crate's.
+- `.cargo/config.toml`: `[env]` `GDRUST_MAIN_EXTENSION = "<the game's
+  ExtensionLibrary struct>"`, so only that one's entry point is built in.
+- The game's `on_stage_init` / `on_stage_deinit` call
+  `hexworld::HexworldExtension`'s (this also makes sure the crate is linked).
+- The `[icons]` of `rust/hexworld.gdextension` go into the game's file.
 
 ## See-through
 

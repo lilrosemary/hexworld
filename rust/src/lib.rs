@@ -18,7 +18,9 @@ mod node;
 mod plugin;
 mod tile;
 
-struct HexworldExtension;
+/// Public for a game's crate linking this one: its extension passes the
+/// stages on to this one's `on_stage_init` / `on_stage_deinit`.
+pub struct HexworldExtension;
 
 #[gdextension]
 unsafe impl ExtensionLibrary for HexworldExtension {

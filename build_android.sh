@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the hexworld library for Android into the paths hexworld.gdextension
+# Build the hexworld library for Android into the paths rust/hexworld.gdextension
 # expects (rust/target/<rust target>/<profile>/libhexworld.so), which Godot
 # packs into exported APKs:
 #
