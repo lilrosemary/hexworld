@@ -9,8 +9,7 @@ use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::{
     Camera3D, Control, EditorInterface, EditorPlugin, IEditorPlugin, Input, InputEvent, InputEventMouse,
     InputEventMouseButton, MultiMesh, MultiMeshInstance3D, Node, Node3D, Object, PackedScene,
-    PhysicsDirectSpaceState3D, PhysicsRayQueryParameters3D, PhysicsShapeQueryParameters3D, ProjectSettings,
-    SphereShape3D, StandardMaterial3D, Texture2D,
+    PhysicsDirectSpaceState3D, PhysicsRayQueryParameters3D, ProjectSettings, StandardMaterial3D, Texture2D,
 };
 use godot::global::{HorizontalAlignment, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -355,7 +354,8 @@ impl IEditorPlugin for HexworldPlugin {
         };
         let current_tool = editor.bind().options().tool;
         let mouse_position = mouse.get_position();
-        self.set_hovered_tile(find_hovered_tile(&camera, mouse_position, &hexworld));
+        let hit = find_tile_hit(&camera, mouse_position, &hexworld);
+        self.set_hovered_tile(hit.as_ref().map(|hit| hit.tile.clone()));
         if current_tool == Tool::None {
             self.preview_tiles(&[]);
             self.highlight_tiles(&[]);
@@ -365,8 +365,8 @@ impl IEditorPlugin for HexworldPlugin {
         let mut after = pass;
 
         self.current_preview_tiles.clear();
-        if current_tool == Tool::Add && self.hovered_tile.is_none() {
-            let center = find_empty_tile(&camera, mouse_position);
+        if current_tool == Tool::Add {
+            let center = find_empty_coordinate(&camera, mouse_position, &hexworld, hit.as_ref());
             self.current_preview_tiles = self.brush_new_tiles(&hexworld, center);
         }
 
@@ -590,9 +590,9 @@ impl HexworldPlugin {
         show_overlay(self.transition_mark_instance.as_mut(), tiles, TRANSITION_MARK_SCALE);
     }
 
-    /// New tiles at the same height as center tile for every empty coordinate
+    /// New tiles at the height of center coordinate for every empty coordinate
     /// within the brush around it (center included if empty).
-    fn brush_new_tiles(&self, hexworld: &Gd<Hexworld>, center: Option<Gd<HexworldTile>>) -> Vec<Gd<HexworldTile>> {
+    fn brush_new_tiles(&self, hexworld: &Gd<Hexworld>, center: Option<Vector3i>) -> Vec<Gd<HexworldTile>> {
         let (Some(center), Some(editor)) = (center, &self.editor) else {
             return Vec::new();
         };
@@ -602,7 +602,6 @@ impl HexworldPlugin {
         };
         let hexworld = hexworld.bind();
         let material_name = hexworld.normalize_material(effective);
-        let center = center.bind().position;
         HexworldTile::coordinates_in_range(center, brush_size - 1, 0)
             .iter_shared()
             .filter(|coord| hexworld.find_tile(*coord).is_none())
@@ -823,59 +822,47 @@ fn show_overlay(instance: Option<&mut Gd<MultiMeshInstance3D>>, tiles: &[Gd<Hexw
     instance.set_visible(!tiles.is_empty());
 }
 
-fn find_hovered_tile(
-    camera: &Gd<Camera3D>,
-    mouse_position: Vector2,
-    hexworld: &Gd<Hexworld>,
-) -> Option<Gd<HexworldTile>> {
+/// Result of [`find_tile_hit`].
+struct TileHit {
+    tile: Gd<HexworldTile>,
+    /// Whether one of the tile's sides is under the cursor, not its top
+    side: bool,
+}
+
+/// Tile under the cursor.
+fn find_tile_hit(camera: &Gd<Camera3D>, mouse_position: Vector2, hexworld: &Gd<Hexworld>) -> Option<TileHit> {
     let normal = camera.project_ray_normal(mouse_position);
     let origin = camera.project_ray_origin(mouse_position);
     let mut space = space_state(hexworld.clone().upcast())?;
     let mut query = PhysicsRayQueryParameters3D::create(origin, origin + normal * CAST_DISTANCE)?;
     query.set_collide_with_bodies(true);
     query.set_collision_mask(hexworld::collision_layer() as u32);
-    Hexworld::find_collision_tile(space.intersect_ray(&query))
+    let result = space.intersect_ray(&query);
+    let side = result
+        .get("normal")
+        .and_then(|normal| normal.try_to::<Vector3>().ok())
+        .is_some_and(|normal| normal.dot(hexworld.get_global_basis().col_b().normalized()).abs() < 0.5);
+    let tile = Hexworld::find_collision_tile(result)?;
+    Some(TileHit { tile, side })
 }
 
-/// New tile (not added to the hexworld) on the empty coordinate next to the
-/// tile nearest to the cursor.
-fn find_empty_tile(camera: &Gd<Camera3D>, mouse_position: Vector2) -> Option<Gd<HexworldTile>> {
-    let normal = camera.project_ray_normal(mouse_position);
-    let origin = camera.project_ray_origin(mouse_position);
-    let mut space = space_state(camera.clone().upcast())?;
-    let mut shape = SphereShape3D::new_gd();
-    let radius = tile::size().radius as f32;
-    shape.set_radius(radius);
-    let mut query = PhysicsShapeQueryParameters3D::new_gd();
-    query.set_collide_with_bodies(true);
-    query.set_shape(&shape);
-    query.set_motion(normal * CAST_DISTANCE);
-    query.set_collision_mask(hexworld::collision_layer() as u32);
-    query.set_transform(Transform3D::IDENTITY.translated(origin));
-    let motion = space.cast_motion(&query);
-    let unsafe_fraction = motion.get(1).unwrap_or(1.);
-    if unsafe_fraction == 1. {
+/// Empty coordinate the cursor points at, None over the top of a tile. A
+/// tile's side counts as empty (at the tile's height): it covers the place in
+/// front of the tile, with tiles higher than wide completely.
+fn find_empty_coordinate(
+    camera: &Gd<Camera3D>,
+    mouse_position: Vector2,
+    hexworld: &Gd<Hexworld>,
+    hit: Option<&TileHit>,
+) -> Option<Vector3i> {
+    if hit.is_some_and(|hit| !hit.side) {
         return None;
     }
-    let transform = query
-        .get_transform()
-        .translated(normal * CAST_DISTANCE * unsafe_fraction);
-    query.set_transform(transform);
-    let intersection = space.intersect_shape(&query);
-    let near_tile = Hexworld::find_collision_tile(intersection.get(0)?)?;
-    let near_position = transform.origin + normal * radius;
-    let (near_world, near_coordinate) = {
-        let t = near_tile.bind();
-        (t.get_world_position(), t.position)
-    };
-    let direction = Hexworld::vec3_to_direction(near_position - near_world);
-    let position = near_coordinate + tile::direction_offset(direction);
-    Some(HexworldTile::create(
-        position,
-        Color::WHITE,
-        StringName::default(),
-        false,
-    ))
+    hexworld.bind().find_empty_coordinate(
+        camera.project_ray_origin(mouse_position),
+        camera.project_ray_normal(mouse_position),
+        hit.map(|hit| hit.tile.bind().get_height()),
+    )
 }
 
 fn space_state(node: Gd<Node3D>) -> Option<Gd<PhysicsDirectSpaceState3D>> {

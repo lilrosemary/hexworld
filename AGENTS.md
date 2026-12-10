@@ -74,6 +74,12 @@ library.
 - Rust code calling back into Godot from a `&mut self` method on its own
   object (`add_child`, `emit_signal`, ...) goes through `self.base_mut()`,
   so the callbacks may bind the object again.
+- The Add tool's cursor doesn't use physics beyond the tile hit
+  (`Hexworld::find_empty_coordinate`): the ray is intersected with the
+  planes of the existing levels' tile tops, the level of the closest tile
+  wins, up to `MAX_EMPTY_DISTANCE` steps from existing tiles. A tile's
+  *side* under the cursor counts as empty: with tiles higher than wide
+  (trap: radius 0.1, height 0.2) it covers the whole place in front.
 - Tile materials: one `Texture2DArray` per slot (a layer per material; at
   runtime only used ones, in the editor all available), the layer is
   passed via multimesh `INSTANCE_CUSTOM.r` (`INSTANCE_CUSTOM.gba` hold

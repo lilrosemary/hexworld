@@ -34,6 +34,11 @@ pub const SETTING_COLLISION_LAYER: &str = "hexworld/editor/collision_layer";
 /// Physics layer 15.
 pub const DEFAULT_COLLISION_LAYER: i64 = 1 << 14;
 
+/// Farthest from existing tiles (in steps) the editor adds a new tile, so a
+/// click near the horizon doesn't put one kilometers away (the height map
+/// covers the whole area between the tiles).
+const MAX_EMPTY_DISTANCE: i64 = 64;
+
 /// Name of the child drawing the tiles.
 const FLOOR_NODE: &str = "MultiMeshInstance";
 
@@ -587,6 +592,78 @@ impl INode3D for Hexworld {
 impl Hexworld {
     fn find(&self, coord: Vector3i) -> Option<Gd<HexworldTile>> {
         self.index.get(&tile::compute_key(coord)).cloned()
+    }
+
+    /// Empty coordinate the ray (in global space) points at, at the height of
+    /// the tile closest to it: where the ray crosses the plane of that tile's
+    /// top, so a tile added there has its top under the cursor. With `level`
+    /// given only that height is considered.
+    ///
+    /// The plane depends on the closest tile and the other way around, so all
+    /// levels are tried and those where the closest tile really has the level
+    /// are preferred, then the ones nearest to a tile of that level.
+    pub fn find_empty_coordinate(&self, origin: Vector3, direction: Vector3, level: Option<i64>) -> Option<Vector3i> {
+        let to_local = self.base().get_global_transform().affine_inverse();
+        let origin = to_local * origin;
+        let direction = to_local.basis * direction;
+        if direction.y.abs() < 0.00001 {
+            return None;
+        }
+        let tiles: Vec<(i64, Vector3)> = self
+            .index
+            .values()
+            .map(|tile| {
+                let position = tile.bind().position;
+                (position.y as i64, tile::offset_to_world(position))
+            })
+            .collect();
+        let mut levels: BTreeSet<i64> = match level {
+            Some(level) => BTreeSet::from([level]),
+            None => tiles.iter().map(|(y, _)| *y).collect(),
+        };
+        if tiles.is_empty() {
+            levels.insert(0);
+        }
+
+        let mut best: Option<((bool, f32), Vector3i)> = None;
+        for level in levels {
+            let top = ((level as f64 + 0.5) * tile::size().height) as f32;
+            let ray_distance = (top - origin.y) / direction.y;
+            if ray_distance < 0. {
+                continue;
+            }
+            let mut point = origin + direction * ray_distance;
+            point.y = 0.;
+            let mut coordinate = tile::world_to_offset(point);
+            coordinate.y = level as i32;
+            if self.find(coordinate).is_some() {
+                continue;
+            }
+            // squared distances to the closest tile and the closest of level
+            let mut closest = f32::INFINITY;
+            let mut closest_of_level = f32::INFINITY;
+            for (tile_level, position) in &tiles {
+                let distance = position.distance_squared_to(point);
+                closest = closest.min(distance);
+                if *tile_level == level {
+                    closest_of_level = closest_of_level.min(distance);
+                }
+            }
+            let step = tile::size().inner_radius as f32 * 2.;
+            let reference = if tiles.is_empty() {
+                point.length()
+            } else {
+                closest.sqrt()
+            };
+            if reference > MAX_EMPTY_DISTANCE as f32 * step {
+                continue;
+            }
+            let rank = (closest_of_level > closest, closest_of_level);
+            if best.is_none_or(|(best_rank, _)| rank < best_rank) {
+                best = Some((rank, coordinate));
+            }
+        }
+        best.map(|(_, coordinate)| coordinate)
     }
 
     /// Material name of a tile's material property (empty = default).
