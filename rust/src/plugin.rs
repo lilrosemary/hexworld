@@ -16,7 +16,10 @@ use godot::prelude::*;
 use godot::register::info::PropertyHint;
 
 use crate::editor_panel::{HexworldEditor, Tool, ToolOptions};
-use crate::hexworld::{self, DEFAULT_COLLISION_LAYER, Hexworld, SETTING_COLLISION_LAYER};
+use crate::hexworld::{
+    self, DEFAULT_COLLISION_LAYER, DEFAULT_TRANSITION_PIXEL_NOISE, Hexworld, SETTING_COLLISION_LAYER,
+    SETTING_TRANSITION_PIXEL_NOISE, SETTING_TRANSITION_STYLE, TRANSITION_STYLE_NAMES,
+};
 use crate::material::{self, DEFAULT_DIRECTORY, SETTING_DIRECTORY};
 use crate::node::HexworldNode;
 use crate::slope::{self, SlopeOptions};
@@ -171,6 +174,10 @@ impl HexworldPlugin {
             self.collision_layer = collision_layer;
             rebuild_hexworlds();
         }
+        // transition settings, cheap to pass on
+        for mut hexworld in edited_hexworlds() {
+            hexworld.bind_mut().update_floor_instance_params();
+        }
         let old = tile::size();
         HexworldTile::reload_settings();
         let new = tile::size();
@@ -218,6 +225,18 @@ impl IEditorPlugin for HexworldPlugin {
             DEFAULT_COLLISION_LAYER.to_variant(),
             PropertyHint::LAYERS_3D_PHYSICS,
             "",
+        );
+        register_setting(
+            SETTING_TRANSITION_STYLE,
+            0_i64.to_variant(),
+            PropertyHint::ENUM,
+            TRANSITION_STYLE_NAMES,
+        );
+        register_setting(
+            SETTING_TRANSITION_PIXEL_NOISE,
+            DEFAULT_TRANSITION_PIXEL_NOISE.to_variant(),
+            PropertyHint::RANGE,
+            "0,1,0.01",
         );
         self.options.slope = load_slope_options();
         self.collision_layer = hexworld::collision_layer();

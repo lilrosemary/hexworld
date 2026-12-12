@@ -122,6 +122,12 @@ library.
   packed into the multimesh instance color
   (`Hexworld.get_transition_color`, `HexworldTile.encode_transition`), so
   `tile.color` isn't drawn as a tint, it's only data (`navigable`).
+  `hexworld/transition/style` = Pixel (lustveil) decides per pixel of the top
+  texture instead: the blend at the pixel's center (the interpolated
+  blend moved along its screen derivatives) against blob noise at the
+  pixel mixed with per pixel noise (`pixel_noise`), so each texel shows
+  one whole material. Passed to the shader as material parameters
+  (`transition_pixels`, `transition_pixel_noise`) with the tile size.
 - See-through (`Hexworld.see_through_*`, set by the game every frame on
   the player): tiles higher than the origin within a screen circle around
   it dither away (blob noise) where the camera ray behind them reaches a

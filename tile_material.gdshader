@@ -89,6 +89,12 @@ uniform float transition_grain : hint_range(0.5, 16., 0.5) = 2;
 // one of them. 1 mixes over the whole transition, 1/3 keeps the first third
 // fully the first material and the last third the second one.
 uniform float transition_width : hint_range(0.01, 1., 0.01) = 0.7;
+// Transitions dithered on the grid of the top texture's pixels: each pixel
+// shows one material (hexworld/transition/style = Pixel, set by Hexworld).
+uniform bool transition_pixels = false;
+// Share of a pixel's own noise in its threshold, the rest are the blobs of
+// transition_grain: 0 = blobs drawn in whole pixels, 1 = per pixel noise.
+uniform float transition_pixel_noise : hint_range(0., 1., 0.01) = 0.5;
 // Fragments up to this height above the origin are its floor, not covering.
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
 // Stretch of the summed blob noise, which otherwise clusters around 0.5.
@@ -298,11 +304,34 @@ void fragment() {
 	// transition tiles pick the top layer by thresholding blob noise like the
 	// see-through, in texels so it stays stuck to the world. Clamped so blends
 	// of exactly 0 and 1 show only one layer.
-	vec2 transition_pos = top_uv * vec2(textureSize(texture_albedo, 0).xy) / transition_grain + TRANSITION_NOISE_OFFSET;
-	float transition_noise = clamp(blob_noise(transition_pos), 0.001, 0.999);
+	vec2 top_texels = top_uv * vec2(textureSize(texture_albedo, 0).xy);
+	float tile_blend = transition_blend;
+	float transition_noise;
+	if (transition_pixels) {
+		// the pixel's center decides for the whole pixel: noise and blend
+		// there (the blend is linear over the top, follow its gradient)
+		vec2 pixel = floor(top_texels);
+		vec2 to_center = (pixel + 0.5 - top_texels) / vec2(textureSize(texture_albedo, 0).xy);
+		mat2 uv_by_screen = mat2(dFdx(top_uv), dFdy(top_uv));
+		float det = determinant(uv_by_screen);
+		if (abs(det) > 1e-12) {
+			vec2 blend_by_screen = vec2(dFdx(transition_blend), dFdy(transition_blend));
+			vec2 blend_by_uv = inverse(transpose(uv_by_screen)) * blend_by_screen;
+			tile_blend = clamp(transition_blend + dot(blend_by_uv, to_center), 0., 1.);
+		}
+		float blobs = blob_noise((pixel + 0.5) / transition_grain + TRANSITION_NOISE_OFFSET);
+		// two hashes summed: the per pixel part spreads like the blobs
+		// (a triangle around 0.5), not evenly
+		float own = (hash12(pixel + vec2(3.7, 91.1)) + hash12(pixel * 1.31 + vec2(57.3, 12.9))) * 0.5;
+		own = clamp((own - 0.5) * 1.6 + 0.5, 0., 1.);
+		transition_noise = clamp(mix(blobs, own, transition_pixel_noise), 0.001, 0.999);
+	} else {
+		vec2 transition_pos = top_texels / transition_grain + TRANSITION_NOISE_OFFSET;
+		transition_noise = clamp(blob_noise(transition_pos), 0.001, 0.999);
+	}
 	// smoothstep makes the mixing strongest in the middle, fading out to the
 	// sides like a bell curve
-	float blend = smoothstep(0.5 - transition_width / 2., 0.5 + transition_width / 2., transition_blend);
+	float blend = smoothstep(0.5 - transition_width / 2., 0.5 + transition_width / 2., tile_blend);
 	float top_layer = float(transition_noise < blend ? transition_layer_b : transition_layer_a);
 	vec4 albedo_tex = texture(texture_albedo, vec3(top_uv, top_layer));
 	vec4 albedo_side_tex = texture(texture_side_albedo, vec3(side_uv, layer));

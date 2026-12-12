@@ -55,6 +55,51 @@ const INSTANCE_FLOATS: usize = 20;
 /// Name of the child drawing the tiles.
 const FLOOR_NODE: &str = "MultiMeshInstance";
 
+/// Project setting: how transition tiles mix their materials, see
+/// [`TransitionStyle`].
+pub const SETTING_TRANSITION_STYLE: &str = "hexworld/transition/style";
+
+/// Project setting: with [`TransitionStyle::Pixel`], the share of the noise
+/// deciding each pixel that is that pixel's own (white noise), the rest
+/// follows blobs.
+pub const SETTING_TRANSITION_PIXEL_NOISE: &str = "hexworld/transition/pixel_noise";
+pub const DEFAULT_TRANSITION_PIXEL_NOISE: f64 = 0.5;
+
+/// Values of [`SETTING_TRANSITION_STYLE`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TransitionStyle {
+    /// Smooth blob noise (the default).
+    Smooth = 0,
+    /// Dithered on the grid of the top texture's pixels: each pixel shows one
+    /// material, chosen by noise mixing blobs and per pixel noise.
+    Pixel = 1,
+}
+
+/// Hint string of [`SETTING_TRANSITION_STYLE`].
+pub const TRANSITION_STYLE_NAMES: &str = "Smooth,Pixel";
+
+fn setting<T: FromGodot + ToGodot>(name: &str, default: T) -> T {
+    ProjectSettings::singleton()
+        .get_setting_ex(name)
+        .default_value(&default.to_variant())
+        .done()
+        .try_to::<T>()
+        .unwrap_or(default)
+}
+
+/// [`SETTING_TRANSITION_STYLE`].
+pub fn transition_style() -> TransitionStyle {
+    match setting(SETTING_TRANSITION_STYLE, 0_i64) {
+        1 => TransitionStyle::Pixel,
+        _ => TransitionStyle::Smooth,
+    }
+}
+
+/// [`SETTING_TRANSITION_PIXEL_NOISE`].
+pub fn transition_pixel_noise() -> f64 {
+    setting(SETTING_TRANSITION_PIXEL_NOISE, DEFAULT_TRANSITION_PIXEL_NOISE).clamp(0., 1.)
+}
+
 /// Physics layers (bitmask) of tile colliders, see [`SETTING_COLLISION_LAYER`].
 pub fn collision_layer() -> i64 {
     ProjectSettings::singleton()
@@ -906,11 +951,14 @@ impl Hexworld {
     /// parameters, not instance uniforms: the web export's shaders hold only
     /// 256 instance uniform values (16 instances in the whole scene), others
     /// read zeros.
-    fn update_floor_instance_params(&mut self) {
+    pub(crate) fn update_floor_instance_params(&mut self) {
         let mut material = self.get_floor_material();
         let size = tile::size();
         material.set_shader_parameter("tile_radius", &size.radius.to_variant());
         material.set_shader_parameter("tile_height", &size.height.to_variant());
+        let pixel = transition_style() == TransitionStyle::Pixel;
+        material.set_shader_parameter("transition_pixels", &pixel.to_variant());
+        material.set_shader_parameter("transition_pixel_noise", &transition_pixel_noise().to_variant());
         if let Some(mut instance) = self.floor_instance() {
             instance.set_material_override(&material);
         }
