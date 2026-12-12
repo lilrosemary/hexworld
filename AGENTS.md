@@ -82,6 +82,18 @@ library.
   name: a game's Rust classes can't extend `HexworldArea`, and in the
   editor they are placeholders (properties only, no methods to call).
   trap's `area_editor_check.gd` tests it.
+- Tile updates are incremental: `add_tile` / `remove_tile` /
+  `replace_tile` keep the index and record the changed keys, the next
+  frame redraws only those tiles and their neighbours (multimesh instance =
+  index in `tiles`, `remove_tile` moves the last tile into the hole), the
+  height map pixels and the colliders. `force_update` / `set_tiles` (undo,
+  scripts changing `tiles` or a tile directly) rebuild everything, the
+  multimesh in one `set_buffer`. The editor's tools only replace tiles
+  (`HexworldPlugin::begin_action` detaches the undo history's array), so a
+  stroke costs the brush, not the world: on a 20 000 tile map a radius 5
+  brush went from ~105 ms to ~0.5 ms a mouse move, an undo from 85 to
+  ~35 ms. Draw data is read from plain Rust `Cell`s, not the tiles' `Gd`s
+  (slow in bulk).
 - The Add tool's cursor doesn't use physics beyond the tile hit
   (`Hexworld::find_empty_coordinate`): the ray is intersected with the
   planes of the existing levels' tile tops, the level of the closest tile

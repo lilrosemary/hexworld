@@ -104,6 +104,15 @@ pub fn compute_key(pos: Vector3i) -> i64 {
     ((pos.z as i64 + TILE_RANGE) << 32) | (pos.x as i64 + TILE_RANGE)
 }
 
+/// Coordinate (height 0) of a key made by [`compute_key`].
+pub fn key_coordinate(key: i64) -> Vector3i {
+    Vector3i::new(
+        ((key & 0xffff_ffff) - TILE_RANGE) as i32,
+        0,
+        ((key >> 32) - TILE_RANGE) as i32,
+    )
+}
+
 /// Number of steps between two coordinates. Height is ignored.
 pub fn distance(a: Vector3i, b: Vector3i) -> i64 {
     let (ax, az, bx, bz) = (a.x as i64, a.z as i64, b.x as i64, b.z as i64);

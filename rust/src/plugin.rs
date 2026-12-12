@@ -100,6 +100,10 @@ pub struct HexworldPlugin {
     /// None while no batch is being recorded
     action_start_tiles: Option<Array<Option<Gd<HexworldTile>>>>,
 
+    /// Tiles with transition marked by the Transition tool: the hexworld and
+    /// its revision they were found in.
+    transition_tiles: Option<(InstanceId, u64, Vec<Gd<HexworldTile>>)>,
+
     /// Collision layer setting the colliders were built with, to rebuild them
     /// when it changes
     collision_layer: i64,
@@ -375,6 +379,7 @@ impl IEditorPlugin for HexworldPlugin {
             self.preview_tiles(&[]);
             self.highlight_tiles(&[]);
             self.mark_transition_tiles(&[]);
+            self.transition_tiles = None;
             return pass;
         }
         let mut after = pass;
@@ -415,18 +420,25 @@ impl IEditorPlugin for HexworldPlugin {
             _ => Vec::new(),
         };
         self.highlight_tiles(&highlighted);
-        let transition_tiles: Vec<Gd<HexworldTile>> = if current_tool == Tool::Transition {
-            hexworld
-                .bind()
-                .get_tiles()
-                .iter_shared()
-                .flatten()
-                .filter(|tile| tile.bind().transition)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        self.mark_transition_tiles(&transition_tiles);
+        if current_tool == Tool::Transition {
+            let key = (hexworld.instance_id(), hexworld.bind().revision());
+            if self
+                .transition_tiles
+                .as_ref()
+                .is_none_or(|(id, revision, _)| (*id, *revision) != key)
+            {
+                let tiles = hexworld.bind().transition_tiles();
+                self.transition_tiles = Some((key.0, key.1, tiles));
+                let tiles = self
+                    .transition_tiles
+                    .as_ref()
+                    .map(|(.., tiles)| tiles.clone())
+                    .unwrap_or_default();
+                self.mark_transition_tiles(&tiles);
+            }
+        } else if self.transition_tiles.take().is_some() {
+            self.mark_transition_tiles(&[]);
+        }
 
         after
     }
@@ -699,8 +711,8 @@ impl HexworldPlugin {
     ) {
         let new_tile = tile.bind().copy();
         change(&mut new_tile.clone().bind_mut());
-        self.remove_tile(hexworld, tile);
-        self.add_tile(hexworld, new_tile);
+        self.begin_action(hexworld);
+        hexworld.clone().bind_mut().replace_tile(tile.clone(), new_tile);
     }
 
     /// Change tile's y coordinate as part of current batch of edits.
@@ -734,11 +746,7 @@ impl HexworldPlugin {
         }
         // the current array may be referenced by undo history, so keep it
         // untouched and edit a copy instead
-        let mut hexworld = hexworld.clone();
-        let tiles = hexworld.bind().get_tiles();
-        let copy = tiles.duplicate_shallow();
-        self.action_start_tiles = Some(tiles);
-        hexworld.set("tiles", &copy.to_variant());
+        self.action_start_tiles = Some(hexworld.clone().bind_mut().detach_tiles());
     }
 
     /// Ends current batch of edit actions storing them in undo history as
@@ -758,9 +766,8 @@ impl HexworldPlugin {
         history.create_action("Edit hexworld");
         history.add_do_property(&object, "tiles", &tiles.to_variant());
         history.add_undo_property(&object, "tiles", &start_tiles.to_variant());
-        history.add_do_method(&object, "force_update", &[]);
-        history.add_undo_method(&object, "force_update", &[]);
-        history.commit_action();
+        // already done: executing would rebuild the whole hexworld
+        history.commit_action_ex().execute(false).done();
     }
 }
 

@@ -1,7 +1,7 @@
 //! [`Hexworld`]: node holding the tiles of a level, drawing them in a single
 //! multimesh and indexing them by coordinate.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::PI;
 
 use godot::classes::geometry_instance_3d::GiMode;
@@ -38,6 +38,19 @@ pub const DEFAULT_COLLISION_LAYER: i64 = 1 << 14;
 /// click near the horizon doesn't put one kilometers away (the height map
 /// covers the whole area between the tiles).
 const MAX_EMPTY_DISTANCE: i64 = 64;
+
+/// What drawing a tile needs to know about it and its neighbours, kept in
+/// plain Rust: reading 10 000s of tiles' fields through `Gd`s is slow.
+#[derive(Clone, Copy)]
+struct Cell {
+    position: Vector3i,
+    transition: bool,
+    /// Material layer in the floor's texture arrays.
+    layer: i64,
+}
+
+/// Floats per multimesh instance: transform (3 x 4), color, custom data.
+const INSTANCE_FLOATS: usize = 20;
 
 /// Name of the child drawing the tiles.
 const FLOOR_NODE: &str = "MultiMeshInstance";
@@ -189,17 +202,48 @@ pub struct Hexworld {
     /// Texture array layer of each material loaded into `floor_material`.
     material_layers: HashMap<StringName, i64>,
 
-    /// Set when any tile changes, the floor is rebuilt on the next update.
+    /// Set by [`Hexworld::force_update`]: the next update rebuilds
+    /// everything from `tiles`.
     #[init(val = true)]
-    tile_changed: bool,
+    full_update: bool,
+
+    /// Keys of the tiles added, removed or moved within `tiles` since the
+    /// last update (by `add_tile`, `remove_tile`, `replace_tile`). Without
+    /// `full_update` only they and their neighbours are updated, so a brush
+    /// stroke doesn't cost as much as the whole world.
+    changed_keys: HashSet<i64>,
+
+    /// Changes with every change of the tiles, see [`Hexworld::revision`].
+    revision: u64,
 
     /// Tiles by [`tile::compute_key`] of their coordinate.
     index: HashMap<i64, Gd<HexworldTile>>,
 
-    /// Physics bodies of tiles indexed by tile key. Created directly in the
-    /// physics server, since thousands of nodes slow down whole tree
-    /// operations (e.g. propagate_call).
-    tile_bodies: HashMap<i64, Rid>,
+    /// `index`, `slots` and `heights` were built from `tiles` since the last
+    /// `force_update` (by `set_tiles`), the next full update can use them.
+    index_valid: bool,
+
+    /// [`Cell`]s of the indexed tiles by key.
+    cells: HashMap<i64, Cell>,
+
+    /// Index in `tiles` of each indexed tile, which is also its multimesh
+    /// instance.
+    slots: HashMap<i64, usize>,
+
+    /// `tiles` holds tiles on the same x, z coordinates (only the last one is
+    /// indexed): their removal needs a full update.
+    has_duplicates: bool,
+
+    /// Bounds of the drawn tiles, the multimesh's custom AABB.
+    floor_bounds: Option<Aabb>,
+
+    /// Pixels of `height_map`, changed in place by small updates.
+    height_image: Option<Gd<Image>>,
+
+    /// Physics bodies of tiles and the coordinate they were moved to, by
+    /// tile key. Created directly in the physics server, since thousands of
+    /// nodes slow down whole tree operations (e.g. propagate_call).
+    tile_bodies: HashMap<i64, (Rid, Vector3i)>,
 
     /// Tiles indexed by their physics body, see `find_collision_tile`.
     body_tiles: HashMap<Rid, Gd<HexworldTile>>,
@@ -262,6 +306,7 @@ impl Hexworld {
         self.tiles = tiles;
         self.reindex();
         self.force_update();
+        self.index_valid = true;
     }
 
     #[func]
@@ -371,19 +416,41 @@ impl Hexworld {
     /// Rebuild the floor (and index, height map, colliders) on the next frame.
     #[func]
     pub fn force_update(&mut self) {
-        self.tile_changed = true;
+        self.full_update = true;
+        self.index_valid = false;
+        self.revision += 1;
     }
 
+    /// Remove tile from [member tiles]. The last tile takes its place in the
+    /// array, so the order of tiles changes.
     #[func]
     pub fn remove_tile(&mut self, tile: Gd<HexworldTile>) {
-        if let Some(idx) = self.tiles.iter_shared().position(|t| t.as_ref() == Some(&tile)) {
-            self.tiles.remove(idx);
-            let key = tile.bind().get_key();
-            if self.index.get(&key) == Some(&tile) {
-                self.index.remove(&key);
+        let key = tile.bind().get_key();
+        let Some(slot) = self.find_slot(&tile, key) else {
+            return;
+        };
+        let moved = self.tiles.pop().flatten();
+        if slot < self.tiles.len() {
+            self.tiles.set(slot, moved.as_ref());
+            match &moved {
+                Some(moved) if !self.has_duplicates => {
+                    let moved_key = moved.bind().get_key();
+                    self.slots.insert(moved_key, slot);
+                    self.changed_keys.insert(moved_key);
+                }
+                // a slot not drawn by an indexed tile
+                _ => self.force_update(),
             }
         }
-        self.force_update();
+        if self.index.get(&key) == Some(&tile) {
+            self.index.remove(&key);
+            self.slots.remove(&key);
+        }
+        if self.has_duplicates {
+            self.force_update();
+        }
+        self.changed_keys.insert(key);
+        self.revision += 1;
     }
 
     /// Add tile unless there already is one on its x, z coordinates.
@@ -395,10 +462,37 @@ impl Hexworld {
         };
         if !self.index.contains_key(&key) {
             self.tiles.push(Some(&tile));
+            self.slots.insert(key, self.tiles.len() - 1);
             self.index.insert(key, tile);
             self.heights.insert(height);
+            self.changed_keys.insert(key);
+            self.revision += 1;
         }
-        self.force_update();
+    }
+
+    /// Put [param new_tile] in place of [param tile] in [member tiles]: on the
+    /// same index when both are on the same x, z coordinates, otherwise like
+    /// [method remove_tile] and [method add_tile].
+    #[func]
+    pub fn replace_tile(&mut self, tile: Gd<HexworldTile>, new_tile: Gd<HexworldTile>) {
+        let key = tile.bind().get_key();
+        let (new_key, height) = {
+            let t = new_tile.bind();
+            (t.get_key(), t.get_height())
+        };
+        if key == new_key
+            && self.index.get(&key) == Some(&tile)
+            && let Some(slot) = self.find_slot(&tile, key)
+        {
+            self.tiles.set(slot, Some(&new_tile));
+            self.index.insert(key, new_tile);
+            self.heights.insert(height);
+            self.changed_keys.insert(key);
+            self.revision += 1;
+            return;
+        }
+        self.remove_tile(tile);
+        self.add_tile(new_tile);
     }
 
     /// Neighbour of given tile in given cardinal direction, null if there is
@@ -512,8 +606,11 @@ impl Hexworld {
     /// between the two materials prevailing on its corners.
     #[func]
     pub fn get_transition_color(&self, tile: Gd<HexworldTile>, neighbours: Array<Option<Gd<HexworldTile>>>) -> Color {
-        let neighbours: Vec<_> = neighbours.iter_shared().collect();
-        self.transition_color(&tile, &neighbours)
+        let neighbours: Vec<Option<Cell>> = neighbours
+            .iter_shared()
+            .map(|neighbour| neighbour.map(|n| self.cell_of(&n)))
+            .collect();
+        self.transition_color(&self.cell_of(&tile), &neighbours)
     }
 
     /// Shader material the tiles are drawn with. Can be used to draw tiles
@@ -592,6 +689,57 @@ impl INode3D for Hexworld {
 impl Hexworld {
     fn find(&self, coord: Vector3i) -> Option<Gd<HexworldTile>> {
         self.index.get(&tile::compute_key(coord)).cloned()
+    }
+
+    fn cell_of(&self, tile: &Gd<HexworldTile>) -> Cell {
+        let t = tile.bind();
+        Cell {
+            position: t.position,
+            transition: t.transition,
+            layer: self.material_layer(&t.material),
+        }
+    }
+
+    /// Tiles with [member HexworldTile.transition] set.
+    pub fn transition_tiles(&self) -> Vec<Gd<HexworldTile>> {
+        self.index
+            .iter()
+            .filter(|(key, tile)| match self.cells.get(key) {
+                Some(cell) if !self.full_update && !self.changed_keys.contains(key) => cell.transition,
+                _ => tile.bind().transition,
+            })
+            .map(|(_, tile)| tile.clone())
+            .collect()
+    }
+
+    /// Changes with every change of the tiles: data derived from them is
+    /// stale when it differs.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Replace [member tiles] by a copy of the array and return the array,
+    /// which then stays unchanged (e.g. kept by undo history). The index
+    /// stays valid: the copy has the same order.
+    pub fn detach_tiles(&mut self) -> Array<Option<Gd<HexworldTile>>> {
+        let tiles = self.tiles.clone();
+        self.tiles = tiles.duplicate_shallow();
+        tiles
+    }
+
+    /// Index of tile in `tiles`. Looked up by key, found by a search when
+    /// `tiles` was changed directly (then the next update is a full one).
+    fn find_slot(&mut self, tile: &Gd<HexworldTile>, key: i64) -> Option<usize> {
+        if let Some(&slot) = self.slots.get(&key)
+            && self.tiles.get(slot).flatten().as_ref() == Some(tile)
+        {
+            return Some(slot);
+        }
+        let slot = self.tiles.find(Some(tile), None);
+        if slot.is_some() {
+            self.force_update();
+        }
+        slot
     }
 
     /// Empty coordinate the ray (in global space) points at, at the height of
@@ -684,22 +832,22 @@ impl Hexworld {
             .unwrap_or(0)
     }
 
-    fn transition_color(&self, tile: &Gd<HexworldTile>, neighbours: &[Option<Gd<HexworldTile>>]) -> Color {
+    fn transition_color(&self, cell: &Cell, neighbours: &[Option<Cell>]) -> Color {
         let count = DIRECTIONS.len();
-        let mut corner_weights: Vec<BTreeMap<i64, f64>> = Vec::with_capacity(count);
+        let mut corners: Vec<BTreeMap<i64, f64>> = Vec::with_capacity(count);
         let mut totals: BTreeMap<i64, f64> = BTreeMap::new();
         for corner in 0..count {
-            let first = neighbours.get(corner).cloned().flatten();
+            let first = neighbours.get(corner).copied().flatten();
             let second = if neighbours.is_empty() {
                 None
             } else {
-                neighbours[(corner + 1) % neighbours.len()].clone()
+                neighbours[(corner + 1) % neighbours.len()]
             };
-            let weights = self.corner_weights(&[Some(tile.clone()), first, second]);
+            let weights = corner_weights(&[Some(*cell), first, second]);
             for (&layer, &weight) in &weights {
                 *totals.entry(layer).or_insert(0.) += weight;
             }
-            corner_weights.push(weights);
+            corners.push(weights);
         }
         let mut layers: Vec<i64> = totals.keys().copied().collect();
         layers.sort_by(|a, b| {
@@ -713,7 +861,7 @@ impl Hexworld {
         let layer_a = layers.first().copied().unwrap_or(0);
         let layer_b = layers.get(1).copied().unwrap_or(layer_a);
         let blends: [f64; 6] = std::array::from_fn(|corner| {
-            let weights = &corner_weights[corner];
+            let weights = &corners[corner];
             let weight_a = weights.get(&layer_a).copied().unwrap_or(0.);
             let weight_b = weights.get(&layer_b).copied().unwrap_or(0.);
             // corner of only other materials, keep it in the middle
@@ -724,30 +872,6 @@ impl Hexworld {
             }
         });
         tile::encode_transition(layer_a, layer_b, &blends)
-    }
-
-    /// Share of each material layer at a corner where given tiles (None when
-    /// missing) meet. Only tiles without transition decide it, so a transition
-    /// tile goes fully into its plain neighbours' materials at their corners.
-    /// Corners touching only transition tiles use their materials, so wider
-    /// transitions can be shaped by painting materials of the transition
-    /// tiles.
-    fn corner_weights(&self, corner_tiles: &[Option<Gd<HexworldTile>>]) -> BTreeMap<i64, f64> {
-        let existing: Vec<&Gd<HexworldTile>> = corner_tiles.iter().flatten().collect();
-        let mut deciding: Vec<&Gd<HexworldTile>> = existing
-            .iter()
-            .copied()
-            .filter(|tile| !tile.bind().transition)
-            .collect();
-        if deciding.is_empty() {
-            deciding = existing;
-        }
-        let mut out = BTreeMap::new();
-        for tile in &deciding {
-            let layer = self.material_layer(&tile.bind().material);
-            *out.entry(layer).or_insert(0.) += 1. / deciding.len() as f64;
-        }
-        out
     }
 
     fn create_floor(&mut self) {
@@ -826,86 +950,191 @@ impl Hexworld {
     }
 
     fn update_floor(&mut self) {
-        if !self.tile_changed {
+        if !self.full_update && self.changed_keys.is_empty() {
             return;
         }
-        let Some(mut multi) = self.floor_multi.clone() else {
+        let Some(multi) = self.floor_multi.clone() else {
             return;
         };
-        let valid_tiles: Vec<Gd<HexworldTile>> = self.tiles.iter_shared().flatten().collect();
-
-        // index first so neighbours are found
-        self.reindex();
-        self.update_height_map();
-        self.update_materials(&valid_tiles);
-
-        let size = tile::size();
-        multi.set_instance_count(valid_tiles.len() as i32);
-        let mesh_bounds = tile::tile_mesh().get_aabb();
-        let mut bounds = Aabb::default();
-        for (idx, tile) in valid_tiles.iter().enumerate() {
-            let (position, transition, material_name) = {
-                let t = tile.bind();
-                (t.position, t.transition, t.material.clone())
-            };
-            // each side reaches down only to its neighbour, hidden sides
-            // collapse in the shader
-            let mut side_drops = [0; 6];
-            let mut neighbours: [Option<Gd<HexworldTile>>; 6] = Default::default();
-            for (direction, offset) in DIRECTIONS.iter().enumerate() {
-                let neighbour = self.find(position + *offset);
-                side_drops[direction] = match &neighbour {
-                    Some(n) => (position.y - n.bind().position.y) as i64,
-                    None => EDGE_SIDE_DROP,
-                };
-                neighbours[direction] = neighbour;
-            }
-            let idx = idx as i32;
-            // instance color isn't used as tint, it carries transition data
-            let color = if transition {
-                self.transition_color(tile, &neighbours)
-            } else {
-                Color::from_rgba(0., 0., 0., 1.)
-            };
-            multi.set_instance_color(idx, color);
-            let layer = self.material_layer(&material_name);
-            multi.set_instance_custom_data(idx, tile::encode_custom_data(layer, &side_drops, transition));
-            let transform = tile::coordinate_transform(position);
-            multi.set_instance_transform(idx, transform);
-            let deepest = side_drops
-                .iter()
-                .copied()
-                .max()
-                .unwrap_or(1)
-                .clamp(1, tile::MAX_SIDE_DROP);
-            let drop = ((deepest - 1) as f64 * size.height) as f32;
-            let mut tile_bounds = mesh_bounds.expand(mesh_bounds.position - Vector3::new(0., drop, 0.));
-            tile_bounds.position += transform.origin;
-            bounds = if idx == 0 {
-                tile_bounds
-            } else {
-                bounds.merge(tile_bounds)
-            };
+        if self.full_update || !self.update_changed_tiles(multi.clone()) {
+            self.update_all_tiles(multi);
         }
-        // sides are moved down in the shader, outside of the mesh's AABB
-        multi.set_custom_aabb(bounds);
-
-        self.update_colliders();
-        self.tile_changed = false;
+        self.full_update = false;
+        self.index_valid = true;
+        self.changed_keys.clear();
         // emitted through base_mut, so handlers may call back into this node
         self.base_mut().emit_signal("tiles_updated", &[]);
+    }
+
+    /// Rebuild index, height map, multimesh and colliders from `tiles`.
+    fn update_all_tiles(&mut self, mut multi: Gd<MultiMesh>) {
+        // index first so neighbours are found
+        if !self.index_valid {
+            self.reindex();
+        }
+        let mut materials = HashSet::new();
+        for tile in self.index.values() {
+            let t = tile.bind();
+            if !materials.contains(&t.material) {
+                materials.insert(t.material.clone());
+            }
+        }
+        self.update_materials(materials);
+        self.cells = self
+            .index
+            .values()
+            .map(|tile| {
+                let cell = self.cell_of(tile);
+                (tile::compute_key(cell.position), cell)
+            })
+            .collect();
+        self.update_height_map();
+
+        // one instance per element of `tiles` (nulls are left empty), with
+        // room for more, so added tiles don't need a full update
+        let count = self.tiles.len();
+        let mut capacity = multi.get_instance_count().max(0) as usize;
+        if count > capacity || capacity > count * 2 + 1024 {
+            capacity = count + count / 4 + 256;
+        }
+        let mut buffer = vec![0f32; capacity * INSTANCE_FLOATS];
+        let mesh_bounds = tile::tile_mesh().get_aabb();
+        let mut bounds: Option<Aabb> = None;
+        for (key, &slot) in &self.slots {
+            let Some(cell) = self.cells.get(key) else {
+                continue;
+            };
+            let (transform, color, custom, tile_bounds) = self.instance_data(cell, mesh_bounds);
+            write_instance(&mut buffer[slot * INSTANCE_FLOATS..], transform, color, custom);
+            bounds = Some(bounds.map_or(tile_bounds, |b| b.merge(tile_bounds)));
+        }
+        if multi.get_instance_count() != capacity as i32 {
+            multi.set_instance_count(capacity as i32);
+        }
+        multi.set_buffer(&PackedFloat32Array::from(buffer));
+        multi.set_visible_instance_count(count as i32);
+        // sides are moved down in the shader, outside of the mesh's AABB
+        multi.set_custom_aabb(bounds.unwrap_or_default());
+        self.floor_bounds = bounds;
+        self.update_colliders();
+    }
+
+    /// Update the tiles in `changed_keys` and their neighbours. False when
+    /// that isn't enough (new materials, the height map or the multimesh too
+    /// small), nothing is changed then.
+    fn update_changed_tiles(&mut self, mut multi: Gd<MultiMesh>) -> bool {
+        let count = self.tiles.len();
+        let (Some(mut image), Some(mut height_map)) = (self.height_image.clone(), self.height_map.clone()) else {
+            return false;
+        };
+        if count > multi.get_instance_count().max(0) as usize {
+            return false;
+        }
+        let image_size = image.get_size();
+        let offset = self.height_map_offset;
+        let mut pixels = Vec::with_capacity(self.changed_keys.len());
+        // the changed tiles and their neighbours: side drops, transitions
+        let mut redraw: HashSet<i64> = HashSet::new();
+        for &key in &self.changed_keys {
+            let coord = tile::key_coordinate(key);
+            let pixel = Vector2i::new(coord.x - offset.x, coord.z - offset.y);
+            let inside = pixel.x >= 0 && pixel.y >= 0 && pixel.x < image_size.x && pixel.y < image_size.y;
+            let level = match self.index.get(&key) {
+                Some(tile) => {
+                    let t = tile.bind();
+                    if !inside || !self.material_layers.contains_key(&self.tile_material(&t.material)) {
+                        return false;
+                    }
+                    t.position.y as f32
+                }
+                None => NO_TILE_LEVEL,
+            };
+            if inside {
+                pixels.push((pixel, level));
+            }
+            redraw.insert(key);
+            redraw.extend(DIRECTIONS.iter().map(|offset| tile::compute_key(coord + *offset)));
+        }
+
+        for key in &self.changed_keys {
+            match self.index.get(key).map(|tile| self.cell_of(tile)) {
+                Some(cell) => self.cells.insert(*key, cell),
+                None => self.cells.remove(key),
+            };
+        }
+        for (pixel, level) in pixels {
+            image.set_pixelv(pixel, Color::from_rgba(level, 0., 0., 1.));
+        }
+        height_map.update(&image);
+
+        let mesh_bounds = tile::tile_mesh().get_aabb();
+        let mut bounds = self.floor_bounds;
+        for key in redraw {
+            let (Some(cell), Some(&slot)) = (self.cells.get(&key), self.slots.get(&key)) else {
+                continue;
+            };
+            let (transform, color, custom, tile_bounds) = self.instance_data(cell, mesh_bounds);
+            let slot = slot as i32;
+            multi.set_instance_transform(slot, transform);
+            multi.set_instance_color(slot, color);
+            multi.set_instance_custom_data(slot, custom);
+            bounds = Some(bounds.map_or(tile_bounds, |b| b.merge(tile_bounds)));
+        }
+        multi.set_visible_instance_count(count as i32);
+        if bounds != self.floor_bounds {
+            multi.set_custom_aabb(bounds.unwrap_or_default());
+            self.floor_bounds = bounds;
+        }
+        self.update_changed_colliders();
+        true
+    }
+
+    /// Multimesh instance of a tile: transform, color, custom data and bounds
+    /// (local to the hexworld).
+    fn instance_data(&self, cell: &Cell, mesh_bounds: Aabb) -> (Transform3D, Color, Color, Aabb) {
+        let position = cell.position;
+        // each side reaches down only to its neighbour, hidden sides
+        // collapse in the shader
+        let mut side_drops = [0; 6];
+        let mut neighbours: [Option<Cell>; 6] = Default::default();
+        for (direction, offset) in DIRECTIONS.iter().enumerate() {
+            let neighbour = self.cells.get(&tile::compute_key(position + *offset)).copied();
+            side_drops[direction] = match &neighbour {
+                Some(n) => (position.y - n.position.y) as i64,
+                None => EDGE_SIDE_DROP,
+            };
+            neighbours[direction] = neighbour;
+        }
+        // instance color isn't used as tint, it carries transition data
+        let color = if cell.transition {
+            self.transition_color(cell, &neighbours)
+        } else {
+            Color::from_rgba(0., 0., 0., 1.)
+        };
+        let custom = tile::encode_custom_data(cell.layer, &side_drops, cell.transition);
+        let transform = tile::coordinate_transform(position);
+        let deepest = side_drops
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(1)
+            .clamp(1, tile::MAX_SIDE_DROP);
+        let drop = ((deepest - 1) as f64 * tile::size().height) as f32;
+        let mut bounds = mesh_bounds.expand(mesh_bounds.position - Vector3::new(0., drop, 0.));
+        bounds.position += transform.origin;
+        (transform, color, custom, bounds)
     }
 
     /// Rebuild floor texture arrays unless they already contain all materials
     /// used by the tiles. In editor all available materials are loaded, so
     /// painting with a new one doesn't need a rebuild and previews can use it.
-    fn update_materials(&mut self, valid_tiles: &[Gd<HexworldTile>]) {
+    fn update_materials(&mut self, tile_materials: HashSet<StringName>) {
         let mut used: BTreeSet<String> = BTreeSet::new();
         if !self.default_material.is_empty() {
             used.insert(self.default_material.to_string());
         }
-        for tile in valid_tiles {
-            used.insert(self.tile_material(&tile.bind().material).to_string());
+        for material_name in tile_materials {
+            used.insert(self.tile_material(&material_name).to_string());
         }
         if Engine::singleton().is_editor_hint() {
             for material_name in material::list_available(false) {
@@ -942,10 +1171,12 @@ impl Hexworld {
         }
         let mut physics = PhysicsServer3D::singleton();
         let index = &self.index;
-        self.tile_bodies.retain(|key, body| {
+        let body_tiles = &mut self.body_tiles;
+        self.tile_bodies.retain(|key, (body, _)| {
             let keep = index.contains_key(key);
             if !keep {
                 physics.free_rid(*body);
+                body_tiles.remove(body);
             }
             keep
         });
@@ -956,22 +1187,59 @@ impl Hexworld {
         };
         let shape = tile::tile_shape().get_rid();
         let instance_id = self.base().instance_id().to_i64() as u64;
-        self.body_tiles.clear();
+        let global = self.base().get_global_transform();
         for (key, tile) in &self.index {
-            let body = *self.tile_bodies.entry(*key).or_insert_with(|| {
-                let body = physics.body_create();
-                physics.body_set_mode(body, BodyMode::STATIC);
-                physics.body_add_shape(body, shape);
-                physics.body_set_collision_layer(body, layer);
-                physics.body_set_collision_mask(body, 0);
-                // so query results report this node as the collider
-                physics.body_attach_object_instance_id(body, instance_id);
-                physics.body_set_space(body, space);
-                body
+            let position = tile.bind().position;
+            let mut created = false;
+            let (body, body_position) = self.tile_bodies.entry(*key).or_insert_with(|| {
+                created = true;
+                (create_body(&mut physics, shape, layer, instance_id, space), position)
             });
-            self.body_tiles.insert(body, tile.clone());
+            self.body_tiles.insert(*body, tile.clone());
+            // only moved bodies, setting 10 000s of transforms is slow
+            if created || *body_position != position {
+                *body_position = position;
+                let transform = global * tile::coordinate_transform(position);
+                physics.body_set_state(*body, BodyState::TRANSFORM, &transform.to_variant());
+            }
         }
-        self.update_collider_transforms();
+    }
+
+    /// Create, free and move the physics bodies of the tiles in
+    /// `changed_keys`.
+    fn update_changed_colliders(&mut self) {
+        if !self.base().is_inside_tree() {
+            return;
+        }
+        let Some(space) = self.base().get_world_3d().map(|world| world.get_space()) else {
+            return;
+        };
+        let mut physics = PhysicsServer3D::singleton();
+        let layer = collision_layer() as u32;
+        let shape = tile::tile_shape().get_rid();
+        let instance_id = self.base().instance_id().to_i64() as u64;
+        let global = self.base().get_global_transform();
+        for key in &self.changed_keys {
+            match self.index.get(key) {
+                Some(tile) => {
+                    let position = tile.bind().position;
+                    let (body, body_position) = self
+                        .tile_bodies
+                        .entry(*key)
+                        .or_insert_with(|| (create_body(&mut physics, shape, layer, instance_id, space), position));
+                    *body_position = position;
+                    self.body_tiles.insert(*body, tile.clone());
+                    let transform = global * tile::coordinate_transform(position);
+                    physics.body_set_state(*body, BodyState::TRANSFORM, &transform.to_variant());
+                }
+                None => {
+                    if let Some((body, _)) = self.tile_bodies.remove(key) {
+                        self.body_tiles.remove(&body);
+                        physics.free_rid(body);
+                    }
+                }
+            }
+        }
     }
 
     fn update_collider_transforms(&self) {
@@ -980,15 +1248,15 @@ impl Hexworld {
         }
         let global = self.base().get_global_transform();
         let mut physics = PhysicsServer3D::singleton();
-        for (body, tile) in &self.body_tiles {
-            let transform = global * tile.bind().get_transform();
+        for (body, position) in self.tile_bodies.values() {
+            let transform = global * tile::coordinate_transform(*position);
             physics.body_set_state(*body, BodyState::TRANSFORM, &transform.to_variant());
         }
     }
 
     fn clear_colliders(&mut self) {
         let mut physics = PhysicsServer3D::singleton();
-        for body in self.tile_bodies.values() {
+        for (body, _) in self.tile_bodies.values() {
             physics.free_rid(*body);
         }
         self.tile_bodies.clear();
@@ -997,7 +1265,7 @@ impl Hexworld {
 
     /// Texture of tile levels, see [`Hexworld::get_height_map`].
     fn update_height_map(&mut self) {
-        let coords: Vec<Vector3i> = self.index.values().map(|tile| tile.bind().position).collect();
+        let coords: Vec<Vector3i> = self.cells.values().map(|cell| cell.position).collect();
         let mut lowest = Vector2i::ZERO;
         let mut highest = Vector2i::ZERO;
         for (i, coord) in coords.iter().enumerate() {
@@ -1016,6 +1284,7 @@ impl Hexworld {
             godot_error!("Hexworld: failed to create height map of size {size}");
             return;
         };
+        self.height_image = Some(image.clone());
         match &mut self.height_map {
             Some(height_map) if height_map.get_size() == Vector2::new(size.x as f32, size.y as f32) => {
                 height_map.update(&image);
@@ -1032,13 +1301,21 @@ impl Hexworld {
     /// Rebuild the coordinate index from current tiles.
     fn reindex(&mut self) {
         self.index.clear();
+        self.slots.clear();
         self.heights.clear();
-        for tile in self.tiles.iter_shared().flatten() {
+        self.has_duplicates = false;
+        for (slot, tile) in self.tiles.iter_shared().enumerate() {
+            let Some(tile) = tile else {
+                continue;
+            };
             let (key, height) = {
                 let t = tile.bind();
                 (t.get_key(), t.get_height())
             };
-            self.index.insert(key, tile);
+            if self.index.insert(key, tile).is_some() {
+                self.has_duplicates = true;
+            }
+            self.slots.insert(key, slot);
             self.heights.insert(height);
         }
     }
@@ -1110,6 +1387,52 @@ impl Hexworld {
         }
         out
     }
+}
+
+/// Share of each material layer at a corner where given tiles (None when
+/// missing) meet. Only tiles without transition decide it, so a transition
+/// tile goes fully into its plain neighbours' materials at their corners.
+/// Corners touching only transition tiles use their materials, so wider
+/// transitions can be shaped by painting materials of the transition
+/// tiles.
+fn corner_weights(corner_tiles: &[Option<Cell>]) -> BTreeMap<i64, f64> {
+    let existing: Vec<&Cell> = corner_tiles.iter().flatten().collect();
+    let mut deciding: Vec<&Cell> = existing.iter().copied().filter(|cell| !cell.transition).collect();
+    if deciding.is_empty() {
+        deciding = existing;
+    }
+    let mut out = BTreeMap::new();
+    for cell in &deciding {
+        *out.entry(cell.layer).or_insert(0.) += 1. / deciding.len() as f64;
+    }
+    out
+}
+
+/// Static physics body with the tile shape, reported as `instance_id`'s.
+fn create_body(physics: &mut Gd<PhysicsServer3D>, shape: Rid, layer: u32, instance_id: u64, space: Rid) -> Rid {
+    let body = physics.body_create();
+    physics.body_set_mode(body, BodyMode::STATIC);
+    physics.body_add_shape(body, shape);
+    physics.body_set_collision_layer(body, layer);
+    physics.body_set_collision_mask(body, 0);
+    // so query results report this node as the collider
+    physics.body_attach_object_instance_id(body, instance_id);
+    physics.body_set_space(body, space);
+    body
+}
+
+/// Multimesh buffer data of an instance (`MultiMesh.buffer`): the basis rows
+/// each followed by the origin's component, color, custom data.
+fn write_instance(out: &mut [f32], transform: Transform3D, color: Color, custom: Color) {
+    let rows = transform.basis.rows;
+    let origin = transform.origin;
+    out[..INSTANCE_FLOATS].copy_from_slice(&[
+        rows[0].x, rows[0].y, rows[0].z, origin.x, //
+        rows[1].x, rows[1].y, rows[1].z, origin.y, //
+        rows[2].x, rows[2].y, rows[2].z, origin.z, //
+        color.r, color.g, color.b, color.a, //
+        custom.r, custom.g, custom.b, custom.a,
+    ]);
 }
 
 /// Godot's `is_equal_approx` for floats.
