@@ -176,7 +176,10 @@ pub struct Hexworld {
 
     /// Minimal height of a tile's top above [member see_through_origin] in
     /// world units for the tile to fade out, so low steps stay solid. Default
-    /// is two levels of the default tile height.
+    /// is two levels of the default tile height. Lower tiles still fade where
+    /// they hide the space above the origin from the camera (in front of the
+    /// circle's center and covering what stands there, e.g. a step in front
+    /// of the player seen from a low camera).
     #[export(range = (0., 2., 0.05, or_greater))]
     #[var(set = set_see_through_min_height)]
     #[init(val = 0.5)]

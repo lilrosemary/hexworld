@@ -97,7 +97,10 @@ same way) and read it with the crate's `AreaTiles`.
 of the player (set the origin every frame). Only tiles in front of the
 circle's center fade: beyond the vertical plane through the center facing
 the camera they fade back in over `see_through_behind` (m; negative =
-fade tiles behind too), so a wall behind the player stays solid. The
+fade tiles behind too), so a wall behind the player stays solid. Tiles
+lower than `see_through_min_height` stay solid unless they hide the space
+above the origin (a low camera looking over a step at the player's legs).
+The
 circle math is the same as pixel_sprites' see-through, so a project can
 drive both with the same settings.
 
