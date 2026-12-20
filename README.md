@@ -1,6 +1,6 @@
 # Hexworld
 
-Hexagon 3D grid for building levels in Godot (4.7+): a `Hexworld` node
+Hexagon 3D grid for building levels in Godot (4.8+): a `Hexworld` node
 drawing its tiles in one multimesh with textured materials, an editor
 plugin painting tiles (bottom panel "Hexworld" while a `Hexworld` is
 selected), `HexworldArea`, a set of tiles painted the same way, and
