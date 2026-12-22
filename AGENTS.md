@@ -141,8 +141,10 @@ library.
   as drawn surfaces. Tiles lower than `see_through_min_height` fade only
   where their camera ray meets that plane above the origin's floor (they
   hide the player's space: from a low cutscene camera a 2-level step in
-  front of the player covered its legs), fading in over one level of
-  that height (`plane_hit_height`, `SEE_THROUGH_LOW_FADE`); the flag is
+  front of the player covered its legs), fully above the floor and
+  fading in over one level below it (`plane_hit_height`,
+  `SEE_THROUGH_LOW_FADE`; a fade band above the floor left dithered
+  bits over the feet and shins); the flag is
   the same for every point of a ray, so the ray march takes it along.
 - `kra_to_material.py art/NAME.kra` exports Krita top-level groups
   `Albedo`, `SideAlbedo`, `TopAlbedo` into material `NAME` in the

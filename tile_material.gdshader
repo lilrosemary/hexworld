@@ -99,9 +99,10 @@ uniform bool transition_pixels = false;
 uniform float transition_pixel_noise : hint_range(0., 1., 0.01) = 0.5;
 // Fragments up to this height above the origin are its floor, not covering.
 const float SEE_THROUGH_FLOOR_MARGIN = 0.01;
-// Height above the origin's floor, in tile levels, over which a tile lower
+// Depth below the origin's floor, in tile levels, over which a tile lower
 // than see_through_min_height fades in as its camera ray meets the center's
-// plane higher, so the faded part of a low step has no sharp lower edge.
+// plane higher, so the faded part of a low step has no sharp lower edge. Below
+// the floor: whatever hides the space above it (the feet) fades fully.
 const float SEE_THROUGH_LOW_FADE = 1.;
 // Stretch of the summed blob noise, which otherwise clusters around 0.5.
 const float BLOB_NOISE_CONTRAST = 2.2;
@@ -393,7 +394,7 @@ void fragment() {
 		// lower tiles only where they hide the space above the origin: from
 		// a low camera a step in front of the player covers its legs
 		float hit_height = plane_hit_height(world_pos, view_dir, see_through_origin, ahead);
-		float low_factor = high_enough ? 1. : smoothstep(0., SEE_THROUGH_LOW_FADE * tile_height, hit_height);
+		float low_factor = high_enough ? 1. : smoothstep(-SEE_THROUGH_LOW_FADE * tile_height, 0., hit_height);
 		if (low_factor > 0. && world_pos.y > see_through_origin.y + SEE_THROUGH_FLOOR_MARGIN) {
 			vec4 frag_clip = PROJECTION_MATRIX * vec4(VERTEX, 1.);
 			vec4 center_clip = PROJECTION_MATRIX * VIEW_MATRIX * vec4(center, 1.);
@@ -409,7 +410,7 @@ void fragment() {
 			vec2 texels = vec2(top ? textureSize(texture_albedo, 0).xy : textureSize(texture_side_albedo, 0).xy);
 			vec2 grain_pos = (top ? top_uv : side_uv) * texels / see_through_grain;
 			if (opacity < 1. && blob_noise(grain_pos + (top ? vec2(0.) : vec2(1000.))) >= opacity) {
-				if (reveals_surface(world_pos, view_dir, hit_height > 0.)) {
+				if (reveals_surface(world_pos, view_dir, hit_height > -SEE_THROUGH_LOW_FADE * tile_height)) {
 					discard;
 				}
 			}
