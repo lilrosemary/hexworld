@@ -46,6 +46,8 @@ varying float transition_blend;
 
 // Texture repetitions per world unit, set by Hexworld (uv_scale).
 uniform float uv_scale = 1.;
+// Brightness of the tiles' sides, set by Hexworld.
+uniform float side_brightness = 0.6;
 uniform vec3 uv1_offset;
 
 // Outer radius of the tile in world units, set by Hexworld. Textures are
@@ -376,7 +378,7 @@ void fragment() {
 	// small tiles, so it fades out between half and full default tile size
 	float tile_shading = clamp(size_scale * 2. - 1., 0., 1.);
 	float top_border = mix(1., is_inside_hexagon(v_vertex, LIGHT_RADIUS), tile_shading);
-	ALBEDO = mix(ALBEDO * BORDER_MUL, ALBEDO * LIGHT_MUL, 1. * v_normal.y * top_border);
+	ALBEDO = mix(ALBEDO * mix(vec3(side_brightness), BORDER_MUL, v_normal.y), ALBEDO * LIGHT_MUL, 1. * v_normal.y * top_border);
 	// this is absolutely ridiculous
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.75, 0.75, 0.75), tile_shading * pow(1. * v_normal.y * distance(vec2(0., 0.), v_vertex) / 0.42, 2.));
 

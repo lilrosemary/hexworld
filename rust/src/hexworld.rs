@@ -159,6 +159,14 @@ pub struct Hexworld {
     #[init(val = 1.)]
     uv_scale: f64,
 
+    /// Brightness of the tiles' sides relative to their tops, multiplies
+    /// the side textures. The default sets steps off from the ground; higher
+    /// for e.g. white interior walls.
+    #[export(range = (0., 1., 0.05))]
+    #[var(set = set_side_brightness)]
+    #[init(val = 0.6)]
+    side_brightness: f64,
+
     /// Radius of the circle in which tiles covering [member see_through_origin]
     /// fade out, in world units measured at the origin's depth. 0 disables it.
     #[export_group(name = "See-through")]
@@ -377,6 +385,12 @@ impl Hexworld {
     #[func]
     fn set_uv_scale(&mut self, value: f64) {
         self.uv_scale = value;
+        self.update_see_through_params();
+    }
+
+    #[func]
+    fn set_side_brightness(&mut self, value: f64) {
+        self.side_brightness = value;
         self.update_see_through_params();
     }
 
@@ -993,6 +1007,7 @@ impl Hexworld {
             ("see_through_behind", self.see_through_behind.to_variant()),
             ("world_to_hexworld", world_to_local.to_variant()),
             ("uv_scale", self.uv_scale.to_variant()),
+            ("side_brightness", self.side_brightness.to_variant()),
         ];
         let mut material = self.get_floor_material();
         for (name, value) in params {

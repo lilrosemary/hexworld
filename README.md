@@ -41,6 +41,8 @@ built library is.
 Textures repeat once per world unit on tile tops and sides (texels per
 unit = texture size); `Hexworld.uv_scale` multiplies that, e.g. to match
 the texel size to sprites drawn at a given number of pixels per unit.
+`Hexworld.side_brightness` (default 0.6) darkens the sides against the
+tops; raise it for light walls.
 
 `kra_to_material.py art/NAME.kra` exports a Krita file into material
 `NAME` of the materials directory.
