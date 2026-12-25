@@ -8,7 +8,8 @@ The Krita file must contain top-level groups `Albedo`, `SideAlbedo` and
 into `<materials directory>/<name>/` as `albedo.png`, `side_albedo.png` and
 `top_albedo.png`, where `<name>` is the basename of the Krita file. The
 materials directory is the Godot project's `hexworld/materials/directory`
-setting (the project containing this addon). See `HexworldMaterial` for how
+setting (the project containing this addon); when that has a `*` segment
+(`res://packages/*/tiles`), it's the Krita file's own directory. See `HexworldMaterial` for how
 the textures are used.
 
 Layers are composited by Krita itself (run headless through `kritarunner`), so
@@ -57,8 +58,9 @@ detect_3d/compress_to=0
 """
 
 
-def get_materials_dir() -> Path:
-    """Directory containing material directories, per the project settings."""
+def get_materials_dir() -> Path | None:
+    """Directory containing material directories, per the project settings;
+    None when there are several (a `*` in the setting)."""
     directory = DEFAULT_DIRECTORY
     section = None
     project_file = PROJECT_DIR / "project.godot"
@@ -71,6 +73,8 @@ def get_materials_dir() -> Path:
             key, sep, value = line.partition("=")
             if sep and f"{section}/{key.strip()}" == SETTING_DIRECTORY:
                 directory = value.strip().strip('"')
+    if "*" in directory.split("/"):
+        return None
     return PROJECT_DIR / directory.removeprefix("res://")
 
 
@@ -78,7 +82,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("kra", type=Path, help="Krita file, its basename is the material name")
     parser.add_argument("--output-dir", type=Path, default=get_materials_dir(),
-                        help="directory containing material directories (default: %(default)s)")
+                        help="directory containing material directories (default: the project's, "
+                             "or the Krita file's own directory when the project has several)")
     parser.add_argument("--force", action="store_true", help="export even if the PNGs are up to date")
     args = parser.parse_args()
 
@@ -90,7 +95,7 @@ def main() -> int:
     if not re.fullmatch(r"[^#\s]\S*", name):
         parser.error(f"'{name}' is not a valid material name, it must not contain whitespace or start with #")
 
-    out_dir: Path = args.output_dir.resolve() / name
+    out_dir: Path = (args.output_dir or kra.parent).resolve() / name
     out_dir.mkdir(parents=True, exist_ok=True)
 
     kra_mtime = kra.stat().st_mtime

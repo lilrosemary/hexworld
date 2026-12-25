@@ -153,12 +153,12 @@ impl HexworldPlugin {
     /// Reload materials when any of their textures was reimported
     #[func]
     fn _on_resources_reimported(&mut self, resources: PackedStringArray) {
-        let dir = material::directory().to_string();
-        if resources
-            .as_slice()
-            .iter()
-            .any(|path| path.to_string().starts_with(&dir))
-        {
+        let dirs = material::directories();
+        let is_material = |path: &GString| {
+            let path = path.to_string();
+            dirs.iter().any(|dir| path.starts_with(dir))
+        };
+        if resources.as_slice().iter().any(is_material) {
             self._reload_materials();
         }
     }

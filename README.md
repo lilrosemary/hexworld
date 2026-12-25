@@ -33,7 +33,7 @@ built library is.
 | Setting | Meaning |
 |---|---|
 | `hexworld/tile/radius`, `hexworld/tile/height` | tile size in world units |
-| `hexworld/materials/directory` | directory of materials, each a directory with `albedo`, `side_albedo`, `top_albedo` and optional `normal`, `side_normal` images |
+| `hexworld/materials/directory` | directory of materials, each a directory with `albedo`, `side_albedo`, `top_albedo` and optional `normal`, `side_normal` images; a path segment may be `*` to use several (`res://packages/*/tiles`) |
 | `hexworld/transition/style` | how transition tiles mix their two materials: `Smooth` (default) blob noise, `Pixel` dithered on the grid of the top texture's pixels, each pixel one material |
 | `hexworld/transition/pixel_noise` | with `Pixel`: share of each pixel's own noise (0 = the blobs drawn in whole pixels, 1 = scattered pixels), default 0.5 |
 | `hexworld/editor/collision_layer` | physics layers of the tile colliders the editor picks tiles with |

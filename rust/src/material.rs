@@ -10,7 +10,9 @@ use godot::classes::{
 use godot::global::Error;
 use godot::prelude::*;
 
-/// Project setting with the directory containing material directories.
+/// Project setting with the directory containing material directories. A
+/// path segment may be `*`: every directory there is searched (e.g.
+/// `res://packages/*/tiles`).
 pub const SETTING_DIRECTORY: &str = "hexworld/materials/directory";
 
 pub const DEFAULT_DIRECTORY: &str = "res://resources/hexworld_textures";
@@ -69,6 +71,58 @@ pub fn directory() -> GString {
         .done()
         .try_to::<GString>()
         .unwrap_or_else(|_| DEFAULT_DIRECTORY.into())
+}
+
+/// Directories containing material directories: [`directory`] with its `*`
+/// segments expanded to the directories found there, sorted.
+pub fn directories() -> Vec<String> {
+    let directory = directory().to_string();
+    let (scheme, path) = match directory.split_once("://") {
+        Some((scheme, path)) => (format!("{scheme}://"), path),
+        None => (String::new(), directory.as_str()),
+    };
+    if !path.split('/').any(|segment| segment == "*") {
+        return vec![directory];
+    }
+    let mut found = vec![scheme];
+    for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+        found = found
+            .iter()
+            .flat_map(|base| {
+                if segment == "*" {
+                    list_subdirectories(base)
+                        .iter()
+                        .map(|name| path_join(base, name))
+                        .collect()
+                } else {
+                    vec![path_join(base, segment)]
+                }
+            })
+            .collect();
+    }
+    found.retain(|dir| DirAccess::dir_exists_absolute(dir));
+    found
+}
+
+/// Names of the directories in `dir`, sorted. Unlike DirAccess, this works
+/// in exported projects too.
+fn list_subdirectories(dir: &str) -> Vec<String> {
+    let mut names: Vec<String> = ResourceLoader::singleton()
+        .list_directory(dir)
+        .as_slice()
+        .iter()
+        .filter_map(|entry| entry.to_string().strip_suffix('/').map(str::to_owned))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Directory of the material `name`, None if there is none.
+fn material_directory(name: &str) -> Option<String> {
+    directories()
+        .iter()
+        .map(|dir| path_join(dir, name))
+        .find(|dir| DirAccess::dir_exists_absolute(dir))
 }
 
 /// Names of all material directories, sorted, see
@@ -169,26 +223,25 @@ pub fn path_join(base: &str, file: &str) -> String {
 }
 
 fn scan_available() -> Vec<StringName> {
-    let mut out = Vec::new();
-    let dir = directory();
-    if DirAccess::dir_exists_absolute(&dir) {
-        // unlike DirAccess, this works in exported projects too
-        for entry in ResourceLoader::singleton().list_directory(&dir).as_slice() {
-            let entry = entry.to_string();
-            let Some(material_name) = entry.strip_suffix('/') else {
-                continue;
-            };
-            if is_valid_name(material_name) {
-                out.push(StringName::from(material_name));
-            } else {
+    let mut names: Vec<String> = Vec::new();
+    for dir in directories() {
+        if !DirAccess::dir_exists_absolute(&dir) {
+            continue;
+        }
+        for name in list_subdirectories(&dir) {
+            if !is_valid_name(&name) {
                 godot_warn!(
-                    "HexworldMaterial: '{material_name}' is not a valid material name, it must not contain whitespace or start with #"
+                    "HexworldMaterial: '{name}' is not a valid material name, it must not contain whitespace or start with #"
                 );
+            } else if names.contains(&name) {
+                godot_warn!("HexworldMaterial: another material is named '{name}' too, {dir}/{name} is not used");
+            } else {
+                names.push(name);
             }
         }
     }
-    out.sort_by_key(|name| name.to_string());
-    out
+    names.sort();
+    names.iter().map(StringName::from).collect()
 }
 
 fn find_reference_size(materials: &[Gd<HexworldMaterial>]) -> Vector2i {
@@ -210,7 +263,7 @@ fn filled_image(size: Vector2i, color: Color) -> Gd<Image> {
 }
 
 /// Set of textures a [HexworldTile] is drawn with. Each material is a
-/// directory inside [method get_directory] named after the material, holding
+/// directory inside [method get_directories] named after the material, holding
 /// one image per slot (see [constant SLOT_COUNT]) named by
 /// [method get_slot_file] (e.g. `grass/albedo.png`). Normal maps are optional
 /// and default to flat normals.
@@ -252,12 +305,10 @@ impl HexworldMaterial {
         })
     }
 
-    /// Path of the image file of given slot, empty if there is none.
-    fn slot_path(&self, slot: usize) -> Option<String> {
-        let base = path_join(
-            &path_join(&directory().to_string(), &self.name.to_string()),
-            SLOT_FILES[slot],
-        );
+    /// Path of the image file of given slot in the material's directory
+    /// `dir`, None if there is none.
+    fn slot_path(dir: &str, slot: usize) -> Option<String> {
+        let base = path_join(dir, SLOT_FILES[slot]);
         let mut loader = ResourceLoader::singleton();
         IMAGE_EXTENSIONS
             .iter()
@@ -267,17 +318,16 @@ impl HexworldMaterial {
 
     /// Load images of all slots, returns false if any required one is missing.
     fn load(&mut self) -> bool {
-        let dir = path_join(&directory().to_string(), &self.name.to_string());
-        if !DirAccess::dir_exists_absolute(&dir) {
+        let Some(dir) = material_directory(&self.name.to_string()) else {
             godot_warn!(
                 "HexworldMaterial: material '{}' not found in {}",
                 self.name,
                 directory()
             );
             return false;
-        }
+        };
         for slot in 0..SLOT_COUNT {
-            let Some(path) = self.slot_path(slot) else {
+            let Some(path) = Self::slot_path(&dir, slot) else {
                 if OPTIONAL_SLOTS.contains(&slot) {
                     continue;
                 }
@@ -366,10 +416,20 @@ impl HexworldMaterial {
     const SLOT_COUNT: i64 = SLOT_COUNT as i64;
 
     /// Directory containing material directories (project setting
-    /// `hexworld/materials/directory`).
+    /// `hexworld/materials/directory`), as set: segments may be `*`, see
+    /// [method get_directories].
     #[func]
     pub fn get_directory() -> GString {
         directory()
+    }
+
+    /// The directories materials are looked for in: [method get_directory]
+    /// with each `*` segment replaced by the directories found there
+    /// (`res://packages/*/tiles`: the `tiles` of every package), sorted.
+    /// The first one having a material of a name wins.
+    #[func]
+    pub fn get_directories() -> PackedStringArray {
+        directories().iter().map(GString::from).collect()
     }
 
     /// Image file name (without extension) of given slot inside a material
@@ -462,7 +522,8 @@ impl HexworldMaterial {
     #[func]
     pub fn find_slot_path(&self, slot: i64) -> GString {
         checked_slot(slot)
-            .and_then(|slot| self.slot_path(slot))
+            .zip(material_directory(&self.name.to_string()))
+            .and_then(|(slot, dir)| Self::slot_path(&dir, slot))
             .map(|path| GString::from(path.as_str()))
             .unwrap_or_default()
     }
